@@ -11,7 +11,7 @@ Build a secure College ERP as one integrated modular monolith for students, facu
 - The proposed directory scaffold and architecture plan have been created with the user's approval; the folders contain planning notes/placeholders only.
 - No framework, package manager, dependency, database driver, API, or feature implementation has been selected or added.
 - Repository `https://github.com/shivanklabs/ERP.git` is verified private; default branch is `main` and the connected account has admin/push access. The repo was empty with no branches. Initial bootstrap README commit: `e92a7db732aa7c75cd7bc8f147dcb7ceca448a82`.
-- The full scaffold is being published on `shivank` for review through a PR to `main`; it has not been merged. The local `F:\ERP` checkout still has no `.git` metadata.
+- The complete 43-file scaffold is committed on `shivank` at `c109aedfaa3ba974555d5445b5b2b3fb90424a0f` and draft PR [#1](https://github.com/shivanklabs/ERP/pull/1) to `main` is open. It has not been merged. The local `F:\ERP` folder still has no `.git` metadata.
 
 ## Team ownership
 
@@ -54,4 +54,5 @@ See `docs/ARCHITECTURE_PLAN.md` and `memory/shared/decisions.md`. Do not infer a
 - Created the planning scaffold and baseline documentation after the user authorized creation.
 - No dependencies were installed and no application code was generated.
 - Read the portable project memory; reconciled it with the actual current workspace and preserved its unresolved decisions and collaboration rules.
-- Confirmed GitHub connector access after installation. Verified the private repository was empty, initialized its default branch with README, and began publishing the scaffold via `shivank` branch/PR rather than merging to `main`.
+- Confirmed GitHub connector access after installation. Verified the private repository was empty, initialized `main` with a README bootstrap commit, pushed the complete planning scaffold to `shivank`, and opened draft PR #1. No feature implementation was added and the PR was not merged.
+
