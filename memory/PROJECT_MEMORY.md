@@ -43,6 +43,7 @@ See `docs/ARCHITECTURE_PLAN.md` and `memory/shared/decisions.md`. Do not infer a
 ## Collaboration preferences and safeguards
 
 - Explanations should use Hinglish in Roman script when practical, be direct, and name changed files.
+- Read `memory/PROJECT_MEMORY.md` once at a new session start or when prior context is missing. During an active session, do not reread all project memory for each task; consult the latest session checkpoint and only the relevant module/shared memory when the next step or context is unclear. See root `AGENTS.md`.
 - Inspect actual files and Git status before edits; distinguish confirmed state from proposals.
 - Keep changes small. Ask before unapproved refactors, renames, deletions, dependency/configuration changes, or migrations.
 - Team/module guidance is not filesystem security. Do not claim strict write isolation, branch protections, or AI permission enforcement unless actually configured and verified.
