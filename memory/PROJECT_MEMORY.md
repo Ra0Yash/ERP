@@ -7,14 +7,14 @@ Build a secure College ERP as one integrated modular monolith for students, facu
 ## Current status
 
 - Stack selected and Admin Portal foundation implemented locally: React + TypeScript + Vite; Node.js + TypeScript + Express; MongoDB + Mongoose; npm workspaces.
-- `F:\ERP` still has no Git metadata. Inspect this before Git CLI operations; current local changes must be published through the connected GitHub branch/PR workflow.
+- `F:\ERP` is a Git checkout connected to `https://github.com/shivanklabs/ERP.git`; inspect the active branch and worktree before Git operations. Admin changes belong on `shivank`; do not push feature changes to `main`.
 - Admin implementation includes the common admin shell and auth flow, account/role management, department CRUD and HOD assignment, dashboard, audit logs, settings, models, API registration, and bootstrap script. See `memory/modules/shivank-admin.md` for details and integration gaps.
 - Finance/academics/attendance/exam/student profile workflows remain dependent on their owning module APIs. Do not infer those features from UI placeholders.
 - Local production build passes. Runtime needs MongoDB and local environment configuration; neither was available at the last check.
 - Repository `https://github.com/shivanklabs/ERP.git` is verified private; default branch is `main` and the connected account has admin/push access. The repo was empty with no branches. Initial bootstrap README commit: `e92a7db732aa7c75cd7bc8f147dcb7ceca448a82`.
 - The scaffold is on `shivank`. Draft PR [#1](https://github.com/shivanklabs/ERP/pull/1) to `main` is open and unmerged.
 - GitHub branches created: `main`, `shivank`, `nistha`, `dev`, `saurabh`, and `yash`. The four member branches were created from the scaffold head so all team folders are present. All currently report `protected: false`.
-- The local `F:\ERP` folder still has no `.git` metadata.
+- The local `F:\ERP` folder has Git metadata. Keep module work on its owning branch and preserve concurrent member work.
 
 ## Team ownership
 
@@ -69,6 +69,6 @@ See `docs/ARCHITECTURE_PLAN.md` and `memory/shared/decisions.md`. Accepted stack
 - `npm.cmd run build` passed for both the web production bundle and API TypeScript compilation.
 - MongoDB is not installed/on PATH and `MONGODB_URI` is not set, so database-backed flows and browser end-to-end checks are not verified yet. No tests script exists in root package scripts.
 - npm install previously reported 3 critical advisories; npm audit endpoint was unreachable. No dependency upgrades were applied.
-- Git CLI still reports `F:\ERP` is not a repository. Remote branch and PR publication state must be checked via GitHub connector before handoff.
+- Local branch/worktree and remote state have since been initialized and verified; see the current session checkpoint for the active branch and sync status.
 
 - 2026-12-13 independent review: Admin CSRF, delegation/scope checks, shared temporary-password gate, session invalidation, rate limits, validation and no-store fixes are implemented; docs/checkpoint updated. Build passes. Dependency and authorization-test-framework changes remain pending user approval.

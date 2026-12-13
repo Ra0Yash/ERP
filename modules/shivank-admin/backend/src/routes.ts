@@ -107,19 +107,22 @@ adminRouter.get('/dashboard', requireAnyRole(...adminRoles), async (_req, res, n
     const collegeWide = inRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL');
     const scopes = departmentScopes(actor);
     const facultyFilter: Record<string, unknown> = { 'assignments.role': 'FACULTY', status: 'active', deletedAt: null };
+    const studentFilter: Record<string, unknown> = { 'assignments.role': 'STUDENT', status: 'active', deletedAt: null };
     const departmentFilter: Record<string, unknown> = { status: 'active', deletedAt: null };
     if (!collegeWide) {
       facultyFilter.assignments = { $elemMatch: { role: 'FACULTY', departmentId: { $in: scopes } } };
+      studentFilter.assignments = { $elemMatch: { role: 'STUDENT', departmentId: { $in: scopes } } };
       departmentFilter._id = { $in: scopes };
     }
-    const [faculty, departments, recentActivity] = await Promise.all([
+    const [students, faculty, departments, recentActivity] = await Promise.all([
+      User.countDocuments(studentFilter),
       User.countDocuments(facultyFilter),
       Department.countDocuments(departmentFilter),
       AuditLog.find(collegeWide ? {} : { actorId: actor.id }).sort({ createdAt: -1 }).limit(8).lean(),
     ]);
     const unavailable = 'The owning portal has not connected its data API yet.';
     res.json({ data: {
-      students: { value: null, note: 'Student totals will be read from the Student Portal; no student service is connected.' },
+      students: { value: students, note: 'Active student accounts; this is not the official enrollment total.' },
       faculty: { value: faculty, note: 'Active faculty accounts' },
       departments: { value: departments, note: 'Active departments' },
       courses: { value: null, note: 'Academic course catalog is not connected.' },
