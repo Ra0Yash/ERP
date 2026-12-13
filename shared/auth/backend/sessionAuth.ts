@@ -13,6 +13,7 @@ export type Actor = {
   id: string;
   loginId: string;
   displayName: string;
+  studentId?: string;
   assignments: Array<{ role: string; departmentId?: string; classId?: string; permissions: string[] }>;
   status: string;
   mustChangePassword: boolean;
@@ -32,6 +33,7 @@ export async function requireAuthenticated(req: Request, res: Response, next: Ne
     if (!account) { req.session.destroy(() => undefined); res.status(401).json({ error: 'Authentication required.' }); return; }
     res.locals.actor = {
       id: String(account._id), loginId: account.loginId, displayName: account.displayName,
+      studentId: account.studentId ?? undefined,
       assignments: account.assignments.map((entry) => ({ role: entry.role, departmentId: entry.departmentId ? String(entry.departmentId) : undefined, classId: entry.classId ?? undefined, permissions: entry.permissions ?? [] })),
       status: account.status,
       mustChangePassword: account.mustChangePassword,
@@ -39,7 +41,7 @@ export async function requireAuthenticated(req: Request, res: Response, next: Ne
     const authPath = `${req.baseUrl}${req.path}`.replace(/^\/api(?=\/)/, '');
     const passwordChangeAllowlist = ['/auth/change-password', '/auth/me', '/auth/logout'];
     if (account.mustChangePassword && !passwordChangeAllowlist.includes(authPath)) {
-      res.status(403).json({ error: 'Change your temporary password before using the Admin Portal.' }); return;
+      res.status(403).json({ error: 'Change your temporary password before using the portal.' }); return;
     }
     next();
   } catch (error) { next(error); }

@@ -15,5 +15,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["src", "../../modules/shivank-admin/frontend/src"]
+  "include": ["src", "../../modules/shivank-admin/frontend/src", "../../modules/dev-student/frontend/src"]
 }

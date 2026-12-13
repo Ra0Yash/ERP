@@ -1,0 +1,182 @@
+.student-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(280px, 0.9fr);
+  gap: 15px;
+}
+
+.student-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+}
+
+.kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+.kv-item {
+  padding: 10px 12px;
+  border: 1px solid #edf0f5;
+  border-radius: 9px;
+  background: #fafbfd;
+}
+
+.kv-label {
+  font-size: 10px;
+  color: #8895a7;
+  text-transform: uppercase;
+  letter-spacing: 0.45px;
+}
+
+.kv-value {
+  font-size: 12px;
+  font-weight: 600;
+  color: #21344d;
+  margin-top: 4px;
+  word-break: break-word;
+}
+
+.timetable-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.day-card {
+  border: 1px solid #edf0f5;
+  border-radius: 10px;
+  padding: 13px;
+  background: #fafbfd;
+}
+
+.day-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #178f73;
+  letter-spacing: 0.8px;
+  margin-bottom: 10px;
+}
+
+.slot-list {
+  display: grid;
+  gap: 8px;
+}
+
+.slot-item {
+  background: #fff;
+  border: 1px solid #e9eef4;
+  border-radius: 8px;
+  padding: 9px 10px;
+}
+
+.slot-time {
+  font-size: 10px;
+  font-weight: 700;
+  color: #466180;
+}
+
+.slot-course {
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e3149;
+  margin-top: 3px;
+}
+
+.slot-meta {
+  font-size: 10px;
+  color: #8593a5;
+  margin-top: 3px;
+}
+
+.course-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.course-card {
+  border: 1px solid #edf0f5;
+  border-radius: 11px;
+  padding: 15px;
+  background: #fff;
+  display: grid;
+  gap: 10px;
+}
+
+.course-code-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  color: #178f73;
+  background: #e9f7f3;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+.material-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.material-chip {
+  font-size: 10px;
+  font-weight: 600;
+  color: #36506e;
+  background: #f3f6fa;
+  border: 1px solid #e5ebf2;
+  padding: 5px 9px;
+  border-radius: 7px;
+}
+
+.material-chip:hover {
+  border-color: #7acbb1;
+  color: #147a62;
+}
+
+.attendance-warn {
+  color: #c26528;
+}
+
+.textarea {
+  min-height: 92px;
+  border: 1px solid #e5eaf0;
+  border-radius: 8px;
+  padding: 9px 11px;
+  background: #fff;
+  outline: 0;
+  color: #33465e;
+  font: inherit;
+  font-size: 11px;
+  resize: vertical;
+}
+
+.textarea:focus {
+  border-color: #7acbb1;
+  box-shadow: 0 0 0 3px #dff5ed;
+}
+
+.portal-switch-link {
+  display: inline-block;
+  margin-top: 14px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #178f73;
+}
+
+@media (max-width: 1050px) {
+  .student-split,
+  .student-two-col,
+  .course-cards,
+  .timetable-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .kv-grid {
+    grid-template-columns: 1fr;
+  }
+}
