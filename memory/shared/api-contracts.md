@@ -1,5 +1,33 @@
 # API contracts
 
-No API routes or contracts have been implemented or approved yet.
+## Current implementation
 
-Before module endpoints are added, agree on authentication context, error shape, pagination, validation, versioning, stable identifier formats, and how department/class scope is represented and enforced. Authorization must be checked by the backend for every protected operation.
+The API is mounted under `/api`; JSON responses use `{ data: ... }` on success and `{ error: "..." }` for handled errors. Zod validation errors return HTTP 400, duplicate keys 409, unauthenticated requests 401, and authorization/CSRF failures 403. Protected writes require `X-CSRF-Token` matching the signed-in session.
+
+### Authentication (`/api/auth`)
+
+- `GET /csrf` → `{ data: { token } }` and `Cache-Control: no-store`.
+- `POST /login` body `{ loginId, password }` → `{ data: { signedIn: true } }`; CSRF required. Both IP and normalized login ID are throttled; successful requests do not count against failed-attempt limits.
+- `GET /me` → actor identity, assignments and `mustChangePassword`; no-store.
+- `POST /change-password` body `{ currentPassword, newPassword }` → `{ data: { changed: true } }`; CSRF required, other user sessions are deleted, and current session is regenerated.
+- `POST /logout` → `{ data: { signedOut: true } }`; CSRF required.
+
+When `mustChangePassword` is true, shared auth allows only `/auth/change-password`, `/auth/me`, and `/auth/logout`.
+
+### Admin (`/api/admin`)
+
+All routes require an authenticated active account. Any non-GET/HEAD/OPTIONS request requires CSRF. Role and scope checks are enforced by API middleware/handlers.
+
+- `GET /dashboard` → `{ data: { students, faculty, departments, courses, feeCollection, pendingFees, attendance, examinations, recentActivity, notifications } }`. Missing owner-module data is represented as `value: null` with a note; faculty/department counts are scoped for department administrators.
+- `GET /users?limit=&page=&q=&role=&status=` → `{ data: { items, total, page, pages } }`; maximum page size 100, page cap 10,000.
+- `POST /users` body `{ displayName, email?, role, departmentId?, classId?, studentId? }` → 201 `{ data: { loginId, initialPassword } }`, no-store. Parent and IT Cell admin role assignment fail closed; `studentId` is only accepted for STUDENT; student accounts require `studentId` and `classId`.
+- `PATCH /users/:id/status` body `{ status: "active" | "inactive" }` → `{ data: { id, status } }`.
+- `POST /users/:id/reset-password` body `{}` → `{ data: { loginId, initialPassword } }`, no-store. Authorized based on the delegation matrix and scope; other sessions for target are deleted.
+- `GET /departments?limit=&page=&q=` → `{ data: { items } }`.
+- `GET /departments/:id` → `{ data: department }`.
+- `POST /departments` and `PATCH /departments/:id` → `{ data: department }`.
+- `PATCH /departments/:id/hod` body `{ loginId }` → `{ data: { departmentId, hodName, loginId } }`; chosen account must be active and already assigned HOD in that department.
+- `GET /audit-logs?limit=&page=` → `{ data: { items } }`; college-wide visibility is limited to IT Cell/Principal, other admins see their own activity.
+- `GET /settings/delegation` → `{ data: { delegationRules } }`; `PUT` with `{ delegationRules }` → `{ data: { delegationRules } }`; IT Cell only, configuration can narrow documented maximum grants.
+
+The `limit` query parameter is an integer from 1 to 100; `page` is an integer from 1 to 10,000. Cross-module route contracts are not implemented until owning portals expose APIs. No runtime/database or end-to-end verification has been performed without local MongoDB.

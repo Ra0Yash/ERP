@@ -70,3 +70,5 @@ See `docs/ARCHITECTURE_PLAN.md` and `memory/shared/decisions.md`. Accepted stack
 - MongoDB is not installed/on PATH and `MONGODB_URI` is not set, so database-backed flows and browser end-to-end checks are not verified yet. No tests script exists in root package scripts.
 - npm install previously reported 3 critical advisories; npm audit endpoint was unreachable. No dependency upgrades were applied.
 - Git CLI still reports `F:\ERP` is not a repository. Remote branch and PR publication state must be checked via GitHub connector before handoff.
+
+- 2026-12-13 independent review: Admin CSRF, delegation/scope checks, shared temporary-password gate, session invalidation, rate limits, validation and no-store fixes are implemented; docs/checkpoint updated. Build passes. Dependency and authorization-test-framework changes remain pending user approval.

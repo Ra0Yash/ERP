@@ -2,7 +2,7 @@
 
 **Path:** `modules/shivank-admin`  
 **Owner:** Shivank  
-**Status:** Admin foundation implemented locally; remote branch/PR handoff remains pending.
+**Status:** Admin core implementation and independent-review security/validation fixes are on remote `shivank` branch in draft PR #1.
 
 ## Implemented
 
@@ -16,6 +16,9 @@
 ## Security and ownership rules
 
 - Backend enforces role and assigned department/class scope, temporary-password gates, CSRF checks, login throttling, secure cookie settings, password hashing, input validation, and audit records for sensitive account/delegation/department changes.
+- Admin mutations require session CSRF. Target management must satisfy both the delegation matrix and the actor's department/class scope. A HOD cannot manage peer HOD accounts under the default delegation matrix.
+- Password reset/change deletes the target's other session records from Mongo's `sessions` collection by matching the serialized `session.userId`; change-password retains only the current session until it is regenerated.
+- Failed login attempts use IP and normalized login ID rate limits; successful requests do not count toward the failed-attempt limit. Admin temporary-password responses are marked no-store.
 - A Class Mentor can create/manage student login accounts only for their assigned class. Student profile/admission data stays owned by the Student Portal.
 - Admin controls; department workflows stay with their owning modules. No payment gateway or duplicate student records.
 
@@ -23,5 +26,7 @@
 
 - Finance, academic catalog, timetable, attendance, examinations, gate passes, notifications, and cross-module reports have honest placeholder views because their owning APIs/configurations are not present in the repository.
 - Student/faculty profile details beyond account identity and assignments require the owning module's data contracts.
-- Local build passes. Runtime/API/browser checks require a MongoDB service and local environment configuration; neither was present at the last check.
-- `F:\ERP` currently has no Git metadata. Publish implementation through the connected GitHub feature branch and existing draft PR; do not push to `main`.
+- Local build is the available verification; no authorization test framework is installed and no database/API/browser end-to-end checks ran because `MONGODB_URI` is unset and MongoDB is unavailable on PATH.
+- Current installed versions: connect-mongo 5.1.0, Mongoose 8.24.13, with MongoDB driver 6.22.0 (via connect-mongo) and 6.20.0 (via Mongoose). Security upgrade requires user approval because connect-mongo 6 / Mongoose 9 are major-version changes.
+- No authorization tests were run. Adding a test framework and database-backed authorization cases requires user approval; MongoDB is unavailable locally.
+- `F:\ERP` has no Git metadata. Changes are committed to the connected GitHub `shivank` branch and kept in draft PR #1; never push to `main`.
