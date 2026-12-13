@@ -23,6 +23,7 @@
 - Local workspace `F:\ERP` is not a Git checkout. Use the existing `shivank` branch / draft PR #1 through GitHub connector for collaboration, not a direct push to `main`.
 - Windows 10 is a supported developer platform. Dependency proposals must be checked against Windows 10 and the project's Node.js runtime, including native binaries/install scripts; if support is unverified, ask before adopting the package.
 - The repository root `package-lock.json` is the shared dependency resolution for every team member. Avoid per-module lockfiles and conflicting versions of a package used by multiple workspaces; review resolved versions with `npm ls`. Dependency/version changes require user approval and must update the owning manifest(s) and root lockfile together.
+- Every agent session must end with its task changes saved as small logical commit(s) and synced to the authorized remote feature/module branch so the user/team can inspect them. Inspect and sync the branch without force-pushing, stage only task-owned files, verify the remote head, and report commit hashes and PR. Never push feature work directly to `main`; if Git/remote access is unavailable, report that work is not synced.
 
 ## Open policy/workflow questions
 
