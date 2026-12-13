@@ -1,4 +1,6 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
+dotenv.config();
+dotenv.config({ path: '../../.env' });
 import cors from 'cors';
 import express from 'express';
 import session from 'express-session';
@@ -7,6 +9,7 @@ import helmet from 'helmet';
 import mongoose from 'mongoose';
 import { authRouter } from './routes/auth.js';
 import { adminRouter } from '../../../modules/shivank-admin/backend/src/routes.js';
+import { studentRouter } from '../../../modules/dev-student/backend/src/routes.js';
 
 const port = Number(process.env.PORT ?? 3000);
 const mongoUri = process.env.MONGODB_URI;
@@ -33,6 +36,7 @@ app.use(session({
 app.get('/api/health', (_req, res) => res.json({ data: { status: 'ok' } }));
 app.use('/api/auth', authRouter);
 app.use('/api/admin', adminRouter);
+app.use('/api/student', studentRouter);
 app.use((_req, res) => res.status(404).json({ error: 'Route not found.' }));
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (error instanceof mongoose.Error.ValidationError) { res.status(400).json({ error: 'The submitted data is invalid.' }); return; }
