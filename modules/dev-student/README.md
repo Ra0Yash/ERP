@@ -18,6 +18,8 @@ Student-facing module of the College ERP modular monolith.
 ## Local Seed & Build
 
 ```powershell
-npm run seed:student
+npm run seed:student(student id and password)
 npm run build
 ```
+npm run dev:web  
+npm run dev:api
