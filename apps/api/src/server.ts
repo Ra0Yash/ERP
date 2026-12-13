@@ -13,7 +13,7 @@ const mongoUri = process.env.MONGODB_URI;
 const sessionSecret = process.env.SESSION_SECRET;
 const webOrigin = process.env.WEB_ORIGIN ?? 'http://localhost:5173';
 if (!mongoUri) throw new Error('MONGODB_URI is required.');
-if (!sessionSecret || Buffer.byteLength(sessionSecret) < 32) throw new Error('SESSION_SECRET must contain at least 32 bytes. Copy .env.example and set a random local value.');
+if (!sessionSecret || Buffer.byteLength(sessionSecret) < 32 || sessionSecret === 'replace-with-at-least-32-random-bytes') throw new Error('SESSION_SECRET must be a non-placeholder value containing at least 32 bytes. Copy .env.example and set a random local value.');
 
 const app = express();
 app.disable('x-powered-by');

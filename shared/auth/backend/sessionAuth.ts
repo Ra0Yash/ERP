@@ -36,8 +36,19 @@ export async function requireAuthenticated(req: Request, res: Response, next: Ne
       status: account.status,
       mustChangePassword: account.mustChangePassword,
     } satisfies Actor;
+    const authPath = `${req.baseUrl}${req.path}`.replace(/^\/api(?=\/)/, '');
+    const passwordChangeAllowlist = ['/auth/change-password', '/auth/me', '/auth/logout'];
+    if (account.mustChangePassword && !passwordChangeAllowlist.includes(authPath)) {
+      res.status(403).json({ error: 'Change your temporary password before using the Admin Portal.' }); return;
+    }
     next();
   } catch (error) { next(error); }
+}
+
+export async function deleteUserSessions(userId: string, exceptSessionId?: string) {
+  const filter: Record<string, unknown> = { session: { $regex: `"userId":"${userId}"` } };
+  if (exceptSessionId) filter._id = { $ne: exceptSessionId };
+  await User.db.collection('sessions').deleteMany(filter);
 }
 
 export function requireAnyRole(...roles: string[]) {

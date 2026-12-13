@@ -1,13 +1,25 @@
 import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { z } from 'zod';
 import { User } from '../../../../modules/shivank-admin/database/models/User.js';
-import { createCsrfToken, csrfMatches, requireAuthenticated, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
+import { createCsrfToken, csrfMatches, deleteUserSessions, requireAuthenticated, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 
 export const authRouter = Router();
-const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Too many sign-in attempts. Try again later.' } });
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, skipSuccessfulRequests: true, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Too many sign-in attempts. Try again later.' } });
+const loginIdLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => {
+    const loginId = typeof req.body?.loginId === 'string' ? req.body.loginId.trim().toUpperCase() : '';
+    return loginId ? `login:${loginId}` : `ip:${ipKeyGenerator(req.ip ?? '')}`;
+  },
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many sign-in attempts. Try again later.' },
+});
 const credentialsSchema = z.object({ loginId: z.string().trim().min(1).max(40), password: z.string().min(1).max(200) });
 const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(12).max(200).regex(/[a-z]/).regex(/[A-Z]/).regex(/[0-9]/) });
 
@@ -17,7 +29,7 @@ authRouter.get('/csrf', (req, res) => {
   res.json({ data: { token: req.session.csrfToken } });
 });
 
-authRouter.post('/login', loginLimiter, async (req, res, next) => {
+authRouter.post('/login', loginLimiter, loginIdLimiter, async (req, res, next) => {
   try {
     if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) { res.status(403).json({ error: 'Security token expired. Refresh and try again.' }); return; }
     const input = credentialsSchema.parse(req.body);
@@ -51,6 +63,7 @@ authRouter.post('/change-password', requireAuthenticated, async (req, res, next)
     account.passwordHash = await bcrypt.hash(input.newPassword, 12);
     account.mustChangePassword = false;
     await account.save();
+    await deleteUserSessions(String(account._id), req.sessionID);
     await new Promise<void>((resolve, reject) => req.session.regenerate((error) => error ? reject(error) : resolve()));
     req.session.userId = String(account._id); req.session.csrfToken = createCsrfToken();
     res.json({ data: { changed: true } });
