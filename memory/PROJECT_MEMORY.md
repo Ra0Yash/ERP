@@ -6,10 +6,11 @@ Build a secure College ERP as one integrated modular monolith for students, facu
 
 ## Current status
 
-- Planning and architecture phase.
-- Initial inspection found `F:\ERP` empty and without Git metadata. Latest recheck confirms it is still not a Git repository.
-- The proposed directory scaffold and architecture plan have been created with the user's approval; the folders contain planning notes/placeholders only.
-- No framework, package manager, dependency, database driver, API, or feature implementation has been selected or added.
+- Stack selected and Admin Portal foundation implemented locally: React + TypeScript + Vite; Node.js + TypeScript + Express; MongoDB + Mongoose; npm workspaces.
+- `F:\ERP` still has no Git metadata. Inspect this before Git CLI operations; current local changes must be published through the connected GitHub branch/PR workflow.
+- Admin implementation includes the common admin shell and auth flow, account/role management, department CRUD and HOD assignment, dashboard, audit logs, settings, models, API registration, and bootstrap script. See `memory/modules/shivank-admin.md` for details and integration gaps.
+- Finance/academics/attendance/exam/student profile workflows remain dependent on their owning module APIs. Do not infer those features from UI placeholders.
+- Local production build passes. Runtime needs MongoDB and local environment configuration; neither was available at the last check.
 - Repository `https://github.com/shivanklabs/ERP.git` is verified private; default branch is `main` and the connected account has admin/push access. The repo was empty with no branches. Initial bootstrap README commit: `e92a7db732aa7c75cd7bc8f147dcb7ceca448a82`.
 - The scaffold is on `shivank`. Draft PR [#1](https://github.com/shivanklabs/ERP/pull/1) to `main` is open and unmerged.
 - GitHub branches created: `main`, `shivank`, `nistha`, `dev`, `saurabh`, and `yash`. The four member branches were created from the scaffold head so all team folders are present. All currently report `protected: false`.
@@ -38,7 +39,7 @@ Parent Portal is owned by Shivank; there are five team members.
 
 ## Pending decisions
 
-See `docs/ARCHITECTURE_PLAN.md` and `memory/shared/decisions.md`. Do not infer a technology stack from an empty repository. Additional unresolved role and workflow questions from the portable context are recorded in `memory/shared/decisions.md`.
+See `docs/ARCHITECTURE_PLAN.md` and `memory/shared/decisions.md`. Accepted stack and security choices are recorded there; role/workflow integration questions remain documented.
 
 ## Collaboration preferences and safeguards
 
@@ -60,3 +61,12 @@ See `docs/ARCHITECTURE_PLAN.md` and `memory/shared/decisions.md`. Do not infer a
 - Confirmed GitHub connector access after installation. Verified the private repository was empty, initialized `main` with a README bootstrap commit, pushed the complete planning scaffold to `shivank`, and opened draft PR #1. No feature implementation was added and the PR was not merged.
 - Created missing module-owner branches `nistha`, `dev`, `saurabh`, and `yash` from the scaffold branch. Verified all six expected branch refs; none is protected yet.
 
+### 2026-12-13 — Admin Portal implementation
+
+- User approved the React + TypeScript + Vite, Express + TypeScript, MongoDB + Mongoose stack and requested the Admin Portal core be completed.
+- Added npm workspace structure, shared session auth, Admin API/models/bootstrap script, and integrated Admin UI.
+- Added server-side user search/pagination and safe department status filtering; added persistent HOD assignment tied to an active HOD account and audit event.
+- `npm.cmd run build` passed for both the web production bundle and API TypeScript compilation.
+- MongoDB is not installed/on PATH and `MONGODB_URI` is not set, so database-backed flows and browser end-to-end checks are not verified yet. No tests script exists in root package scripts.
+- npm install previously reported 3 critical advisories; npm audit endpoint was unreachable. No dependency upgrades were applied.
+- Git CLI still reports `F:\ERP` is not a repository. Remote branch and PR publication state must be checked via GitHub connector before handoff.

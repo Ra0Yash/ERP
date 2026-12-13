@@ -1,0 +1,69 @@
+import { randomBytes } from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
+import { z } from 'zod';
+import { User } from '../../../../modules/shivank-admin/database/models/User.js';
+import { createCsrfToken, csrfMatches, requireAuthenticated, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
+
+export const authRouter = Router();
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Too many sign-in attempts. Try again later.' } });
+const credentialsSchema = z.object({ loginId: z.string().trim().min(1).max(40), password: z.string().min(1).max(200) });
+const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(12).max(200).regex(/[a-z]/).regex(/[A-Z]/).regex(/[0-9]/) });
+
+authRouter.get('/csrf', (req, res) => {
+  if (!req.session.csrfToken) req.session.csrfToken = createCsrfToken();
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ data: { token: req.session.csrfToken } });
+});
+
+authRouter.post('/login', loginLimiter, async (req, res, next) => {
+  try {
+    if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) { res.status(403).json({ error: 'Security token expired. Refresh and try again.' }); return; }
+    const input = credentialsSchema.parse(req.body);
+    const account = await User.findOne({ loginId: input.loginId.toUpperCase(), status: 'active', deletedAt: null }).select('+passwordHash');
+    const valid = account ? await bcrypt.compare(input.password, account.passwordHash) : false;
+    if (!account || !valid) { res.status(401).json({ error: 'Login ID or password is incorrect.' }); return; }
+    await new Promise<void>((resolve, reject) => req.session.regenerate((error) => error ? reject(error) : resolve()));
+    req.session.userId = String(account._id);
+    req.session.csrfToken = createCsrfToken();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ data: { signedIn: true } });
+  } catch (error) { next(error); }
+});
+
+authRouter.get('/me', requireAuthenticated, (req, res) => {
+  const actor = res.locals.actor as Actor;
+  const accountId = actor.id;
+  void User.findById(accountId).select('mustChangePassword').lean().then((account) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ data: { ...actor, mustChangePassword: account?.mustChangePassword ?? false } });
+  }).catch(() => res.status(500).json({ error: 'Could not load account.' }));
+});
+
+authRouter.post('/change-password', requireAuthenticated, async (req, res, next) => {
+  try {
+    if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) { res.status(403).json({ error: 'Security token expired. Refresh and try again.' }); return; }
+    const input = changePasswordSchema.parse(req.body);
+    const account = await User.findById(req.session.userId).select('+passwordHash');
+    if (!account || !(await bcrypt.compare(input.currentPassword, account.passwordHash))) { res.status(400).json({ error: 'Current password is incorrect.' }); return; }
+    if (input.currentPassword === input.newPassword) { res.status(400).json({ error: 'Choose a password different from the current password.' }); return; }
+    account.passwordHash = await bcrypt.hash(input.newPassword, 12);
+    account.mustChangePassword = false;
+    await account.save();
+    await new Promise<void>((resolve, reject) => req.session.regenerate((error) => error ? reject(error) : resolve()));
+    req.session.userId = String(account._id); req.session.csrfToken = createCsrfToken();
+    res.json({ data: { changed: true } });
+  } catch (error) { next(error); }
+});
+
+authRouter.post('/logout', requireAuthenticated, (req, res) => {
+  if (!csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) { res.status(403).json({ error: 'Security token expired. Refresh and try again.' }); return; }
+  req.session.destroy((error) => {
+    if (error) { res.status(500).json({ error: 'Could not end the session.' }); return; }
+    res.clearCookie('college_erp.sid', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/' });
+    res.json({ data: { signedOut: true } });
+  });
+});
+
+export function generateTemporaryPassword() { return randomBytes(18).toString('base64url'); }
