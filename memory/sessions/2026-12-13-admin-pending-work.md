@@ -19,3 +19,4 @@
 - Gate-pass and notification provider/workflow integrations also need approved owners/contracts.
 - Dependency advisory remediation and adding an authorization test framework remain approval-gated.
 - Worktree: `C:\Users\Lenovo\.codex\worktrees\shivank\ERP`, branch `shivank`; do not alter the separate Saurabh branch/worktree.
+- Follow-up PR #1 was verified merged. Local commits `fa9fb9d` and `a89b6a9` are on `shivank`, but `git push origin HEAD:shivank` was denied with HTTP 403; remote still points to `c2a6de6`. Do not claim synced or open a PR until push access works.

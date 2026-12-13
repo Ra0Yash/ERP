@@ -2,7 +2,7 @@
 
 **Path:** `modules/shivank-admin`  
 **Owner:** Shivank  
-**Status:** Admin core implementation and independent-review security/validation fixes are on remote `shivank` branch in draft PR #1.
+**Status:** Admin core and independent-review fixes were merged through PR #1 on 2026-12-13. New Admin work belongs on `shivank` and needs a follow-up PR.
 
 ## Implemented
 
