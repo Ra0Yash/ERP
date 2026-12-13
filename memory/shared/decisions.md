@@ -11,12 +11,16 @@
 
 ## Pending
 
-- Frontend/backend languages and frameworks.
-- Package manager and workspace strategy.
-- Authentication/session mechanism and password hashing library.
-- MongoDB driver/ODM and schema/migration tooling.
-- Route/module registration and API conventions.
-- Local database setup and approved Git remote initialization.
+- No remaining stack decisions needed for the current implementation. See Accepted implementation choices below.
+
+## Accepted implementation choices (2026-12-13)
+
+- React + TypeScript + Vite frontend, Node.js + TypeScript + Express API, MongoDB + Mongoose persistence, and npm workspaces.
+- Shared API authentication uses server-side Mongo sessions, HttpOnly/SameSite cookies, CSRF tokens, bcryptjs password hashing, and login throttling.
+- Admin credentials are provisioned via a one-time bootstrap script and environment variables; do not commit credential values.
+- Admin user records are login/authorization records. Canonical Student and other owning-module profiles are not duplicated.
+- Cross-module metrics and workflows remain unconnected until owning modules define APIs; show unavailable status instead of fabricated data.
+- Local workspace `F:\ERP` is not a Git checkout. Use the existing `shivank` branch / draft PR #1 through GitHub connector for collaboration, not a direct push to `main`.
 
 ## Open policy/workflow questions
 
@@ -34,7 +38,7 @@ The master brief requires Class Mentors to create student login accounts for the
 
 - Verified repository: `shivanklabs/ERP` (private), default branch `main`.
 - It was empty (no branches/commits). Bootstrap README commit `e92a7db732aa7c75cd7bc8f147dcb7ceca448a82` initializes `main`.
-- The scaffold is being proposed on `shivank` through a PR; it has not been merged.
+- The 43-file scaffold is on `shivank` at `c109aedfaa3ba974555d5445b5b2b3fb90424a0f`; draft PR #1 to `main` is open and unmerged.
 - Branch names, CODEOWNERS, or instruction files alone do not guarantee filesystem write isolation. Verify hosting capabilities and use real filesystem/tool permissions where required.
 
 No technology selections have been inferred from the empty repository.
