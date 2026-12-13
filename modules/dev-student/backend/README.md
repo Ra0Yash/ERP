@@ -1,3 +1,5 @@
 # modules/dev-student/backend
 
-Reserved for this part of the integrated College ERP. No application implementation exists yet. Technology choices and module integration conventions are pending team decisions.
+Express router (`src/routes.ts`), RBAC/ownership middleware (`src/middleware/studentAuth.ts`), cross-module read-only contracts (`src/contracts/crossModuleContracts.ts`), and synthetic local development seed script (`scripts/seed-dev-student.ts`).
+
+Mounted at `/api/student` in `apps/api/src/server.ts`.
