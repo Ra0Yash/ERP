@@ -1,5 +1,11 @@
 import { model, Schema, type InferSchemaType } from 'mongoose';
 
+const assignmentMaterialSchema = new Schema({
+  title: { type: String, required: true, trim: true, maxlength: 160 },
+  url: { type: String, required: true, trim: true, maxlength: 500 },
+  kind: { type: String, enum: ['template', 'dataset', 'rubric', 'reference'], default: 'reference' },
+}, { _id: false });
+
 const studentAssignmentSchema = new Schema({
   courseOfferingId: { type: Schema.Types.ObjectId, ref: 'CourseOffering', required: true },
   courseCode: { type: String, required: true, trim: true, uppercase: true, maxlength: 24 },
@@ -11,6 +17,7 @@ const studentAssignmentSchema = new Schema({
   dueDate: { type: Date, required: true },
   maxMarks: { type: Number, required: true, min: 1, max: 500, default: 20 },
   resourceUrl: { type: String, trim: true, maxlength: 500, default: '' },
+  materials: { type: [assignmentMaterialSchema], default: [] },
   deletedAt: { type: Date, default: null, index: true },
 }, { timestamps: true, versionKey: false });
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   formatShortDate,
   studentRequest,
@@ -7,26 +7,65 @@ import {
   type StudentProfileData,
   type TimetableResponse,
 } from '../api';
+import { AttendanceSubjectBarGraph } from './Charts';
+
+function resizeImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Unsupported image format.'));
+      img.onload = () => {
+        const maxSide = 160;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas unavailable.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export function ProfileView({
   csrf,
+  query,
   onSuccess,
   onAuthError,
 }: {
   csrf: string;
+  query: string;
   onSuccess: (msg: string) => void;
   onAuthError: (err: unknown) => void;
 }) {
   const [profile, setProfile] = useState<StudentProfileData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [savingContact, setSavingContact] = useState(false);
 
-  const [phone, setPhone] = useState('');
-  const [alternateEmail, setAlternateEmail] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState('');
   const [guardianContactName, setGuardianContactName] = useState('');
   const [guardianPhone, setGuardianPhone] = useState('');
   const [currentAddress, setCurrentAddress] = useState('');
+
+  const [reqPhone, setReqPhone] = useState('');
+  const [reqEmail, setReqEmail] = useState('');
+  const [reqReason, setReqReason] = useState('');
+  const [sendingReq, setSendingReq] = useState(false);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [changingPass, setChangingPass] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -34,8 +73,7 @@ export function ProfileView({
     try {
       const data = await studentRequest<StudentProfileData>('/student/profile', csrf);
       setProfile(data);
-      setPhone(data.phone);
-      setAlternateEmail(data.alternateEmail);
+      setAvatarUrl(data.avatarUrl);
       setGuardianContactName(data.guardianContactName);
       setGuardianPhone(data.guardianPhone);
       setCurrentAddress(data.currentAddress);
@@ -51,33 +89,113 @@ export function ProfileView({
     void load();
   }, [load]);
 
-  async function saveContact(event: FormEvent) {
+  async function handleAvatarPick(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await resizeImageToDataUrl(file);
+      setAvatarUrl(dataUrl);
+      onSuccess('Photo prepared — click "Save Profile & Address" to apply.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not process image.');
+    }
+  }
+
+  async function saveAddressAndPhoto(event: FormEvent) {
     event.preventDefault();
-    setSaving(true);
+    setSavingContact(true);
     setError('');
     try {
       const updated = await studentRequest<StudentProfileData>('/student/profile/contact', csrf, {
         method: 'PATCH',
         body: JSON.stringify({
-          phone,
-          alternateEmail,
+          avatarUrl,
           guardianContactName,
           guardianPhone,
           currentAddress,
         }),
       });
-      setProfile(updated);
-      onSuccess('Contact details updated.');
+      setProfile((prev) => (prev ? { ...prev, ...updated } : updated));
+      onSuccess('Profile photo and address details updated.');
     } catch (cause) {
       onAuthError(cause);
-      setError(cause instanceof Error ? cause.message : 'Failed to update contact details.');
+      setError(cause instanceof Error ? cause.message : 'Failed to update profile details.');
     } finally {
-      setSaving(false);
+      setSavingContact(false);
+    }
+  }
+
+  async function submitChangeRequest(event: FormEvent) {
+    event.preventDefault();
+    setSendingReq(true);
+    setError('');
+    try {
+      await studentRequest('/student/profile/contact-request', csrf, {
+        method: 'POST',
+        body: JSON.stringify({
+          requestedPhone: reqPhone,
+          requestedAlternateEmail: reqEmail,
+          reason: reqReason,
+        }),
+      });
+      setReqPhone('');
+      setReqEmail('');
+      setReqReason('');
+      onSuccess('Mobile/Email change request submitted for review.');
+      await load();
+    } catch (cause) {
+      onAuthError(cause);
+      setError(cause instanceof Error ? cause.message : 'Could not submit change request.');
+    } finally {
+      setSendingReq(false);
+    }
+  }
+
+  async function submitPasswordChange(event: FormEvent) {
+    event.preventDefault();
+    setError('');
+    if (newPassword !== confirmPassword) {
+      setError('New passwords do not match.');
+      return;
+    }
+    setChangingPass(true);
+    try {
+      await studentRequest('/auth/change-password', csrf, {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      onSuccess('Password updated securely.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Password change failed.');
+    } finally {
+      setChangingPass(false);
     }
   }
 
   if (loading) return <div className="panel">Loading your academic profile…</div>;
   if (!profile) return <div className="notice-banner warn">{error || 'Profile unavailable.'}</div>;
+
+  const initialsText = profile.fullName
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('');
+
+  const q = query.trim().toLowerCase();
+  const filteredCourses = (profile.courses ?? []).filter(
+    (c) => !q || c.courseCode.toLowerCase().includes(q) || c.title.toLowerCase().includes(q) || c.facultyName.toLowerCase().includes(q),
+  );
+  const filteredRequests = (profile.changeRequests ?? []).filter(
+    (r) =>
+      !q ||
+      r.requestedPhone.toLowerCase().includes(q) ||
+      r.requestedAlternateEmail.toLowerCase().includes(q) ||
+      r.status.toLowerCase().includes(q) ||
+      r.reason.toLowerCase().includes(q),
+  );
 
   return (
     <div className="view-grid">
@@ -85,7 +203,7 @@ export function ProfileView({
         <div>
           <div className="eyebrow">STUDENT RECORD</div>
           <h1 className="page-title">Profile &amp; Academic Details</h1>
-          <p className="page-subtitle">Official academic fields are managed by Administration; you may update your contact details below.</p>
+          <p className="page-subtitle">Manage your photo, address, course details, password, and mobile/email update requests.</p>
         </div>
       </div>
 
@@ -95,40 +213,72 @@ export function ProfileView({
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <div className="panel-title">Academic Identity (Read-Only)</div>
-              <div className="panel-caption">Canonical details verified by your department and IT Cell</div>
+              <div className="panel-title">Academic Identity &amp; Profile Photo</div>
+              <div className="panel-caption">Verified academic details and enrolled program info</div>
             </div>
             <span className="status-pill">{profile.status}</span>
           </div>
+
+          <div className="profile-avatar-row">
+            <div className="profile-avatar-lg">
+              {avatarUrl ? <img src={avatarUrl} alt={profile.fullName} /> : initialsText}
+            </div>
+            <div>
+              <div className="primary-text" style={{ fontSize: 15 }}>{profile.fullName}</div>
+              <div className="secondary-text" style={{ fontSize: 11 }}>{profile.program} · Semester {profile.semester}</div>
+              <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                <label className="btn btn-light" style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  Upload Photo
+                  <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleAvatarPick} hidden />
+                </label>
+                {avatarUrl && (
+                  <button className="btn" type="button" onClick={() => setAvatarUrl('')}>Remove Photo</button>
+                )}
+              </div>
+            </div>
+          </div>
+
           <div className="kv-grid">
-            <div className="kv-item"><div className="kv-label">Full Name</div><div className="kv-value">{profile.fullName}</div></div>
             <div className="kv-item"><div className="kv-label">Student ID</div><div className="kv-value">{profile.studentId}</div></div>
             <div className="kv-item"><div className="kv-label">Roll Number</div><div className="kv-value">{profile.rollNumber}</div></div>
+            <div className="kv-item"><div className="kv-label">Program</div><div className="kv-value">{profile.program}</div></div>
             <div className="kv-item"><div className="kv-label">Department</div><div className="kv-value">{profile.departmentName} ({profile.departmentCode})</div></div>
             <div className="kv-item"><div className="kv-label">Class / Section</div><div className="kv-value">{profile.classId}</div></div>
-            <div className="kv-item"><div className="kv-label">Current Semester</div><div className="kv-value">Semester {profile.semester}</div></div>
-            <div className="kv-item"><div className="kv-label">Academic Year</div><div className="kv-value">{profile.academicYear}</div></div>
-            <div className="kv-item"><div className="kv-label">Batch</div><div className="kv-value">{profile.admissionBatch}</div></div>
+            <div className="kv-item"><div className="kv-label">Academic Year / Batch</div><div className="kv-value">{profile.academicYear} ({profile.admissionBatch})</div></div>
+            <div className="kv-item"><div className="kv-label">Verified Mobile</div><div className="kv-value">{profile.phone || '—'}</div></div>
+            <div className="kv-item"><div className="kv-label">College / Alternate Email</div><div className="kv-value">{profile.collegeEmail || '—'}<br />{profile.alternateEmail}</div></div>
             <div className="kv-item"><div className="kv-label">Class Mentor</div><div className="kv-value">{profile.mentorName}</div></div>
-            <div className="kv-item"><div className="kv-label">College Email</div><div className="kv-value">{profile.collegeEmail || '—'}</div></div>
+            <div className="kv-item"><div className="kv-label">Current Address</div><div className="kv-value">{profile.currentAddress || '—'}</div></div>
           </div>
         </section>
 
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <div className="panel-title">Editable Contact Details</div>
-              <div className="panel-caption">Validated and saved directly to your student record</div>
+              <div className="panel-title">Update Photo, Address &amp; Guardian</div>
+              <div className="panel-caption">Saves directly to your student record</div>
             </div>
           </div>
-          <form className="view-grid" onSubmit={saveContact}>
+          <form className="view-grid" onSubmit={saveAddressAndPhoto}>
             <div className="field">
-              <label htmlFor="st-phone">Mobile Phone</label>
-              <input id="st-phone" className="input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98000 00000" />
+              <label htmlFor="st-avatar-url">Profile Photo URL (optional https://)</label>
+              <input
+                id="st-avatar-url"
+                className="input"
+                value={avatarUrl.startsWith('data:') ? '' : avatarUrl}
+                onChange={(e) => setAvatarUrl(e.target.value)}
+                placeholder="https://example.test/avatar.jpg (or use Upload Photo)"
+              />
             </div>
             <div className="field">
-              <label htmlFor="st-alt-email">Alternate Email</label>
-              <input id="st-alt-email" className="input" type="email" value={alternateEmail} onChange={(e) => setAlternateEmail(e.target.value)} placeholder="personal@example.test" />
+              <label htmlFor="st-address">Student Address</label>
+              <textarea
+                id="st-address"
+                className="textarea"
+                value={currentAddress}
+                onChange={(e) => setCurrentAddress(e.target.value)}
+                maxLength={300}
+              />
             </div>
             <div className="field">
               <label htmlFor="st-guardian-name">Guardian Contact Name</label>
@@ -138,13 +288,132 @@ export function ProfileView({
               <label htmlFor="st-guardian-phone">Guardian Phone</label>
               <input id="st-guardian-phone" className="input" value={guardianPhone} onChange={(e) => setGuardianPhone(e.target.value)} />
             </div>
+            <div>
+              <button className="btn btn-primary" type="submit" disabled={savingContact}>
+                {savingContact ? 'Saving…' : 'Save Profile & Address'}
+              </button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <section className="panel table-panel">
+        <div className="panel-heading">
+          <div>
+            <div className="panel-title">Course Information (Semester {profile.semester})</div>
+            <div className="panel-caption">Currently enrolled courses and faculty assignments</div>
+          </div>
+        </div>
+        {filteredCourses.length === 0 ? (
+          <div className="empty-state">No courses match your search for this semester.</div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Subject Name</th>
+                  <th>Credits</th>
+                  <th>Instructor</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredCourses.map((course) => (
+                  <tr key={course.courseCode}>
+                    <td className="primary-text">{course.courseCode}</td>
+                    <td>{course.title}</td>
+                    <td>{course.credits}</td>
+                    <td>{course.facultyName}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <div className="student-two-col">
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <div className="panel-title">Request Mobile / Email Change</div>
+              <div className="panel-caption">Changes to verified phone or alternate email require Admin/Mentor verification</div>
+            </div>
+          </div>
+          <form className="view-grid" onSubmit={submitChangeRequest}>
             <div className="field">
-              <label htmlFor="st-address">Current Address</label>
-              <textarea id="st-address" className="textarea" value={currentAddress} onChange={(e) => setCurrentAddress(e.target.value)} maxLength={300} />
+              <label htmlFor="req-phone">New Mobile Number</label>
+              <input id="req-phone" className="input" value={reqPhone} onChange={(e) => setReqPhone(e.target.value)} placeholder="+91 98000 00000" />
+            </div>
+            <div className="field">
+              <label htmlFor="req-email">New Alternate Email</label>
+              <input id="req-email" className="input" type="email" value={reqEmail} onChange={(e) => setReqEmail(e.target.value)} placeholder="new.email@example.test" />
+            </div>
+            <div className="field">
+              <label htmlFor="req-reason">Reason for Change</label>
+              <textarea id="req-reason" className="textarea" value={reqReason} onChange={(e) => setReqReason(e.target.value)} required minLength={5} placeholder="Explain why you need to update your contact details…" />
             </div>
             <div>
-              <button className="btn btn-primary" type="submit" disabled={saving}>
-                {saving ? 'Saving…' : 'Save Contact Details'}
+              <button className="btn btn-primary" type="submit" disabled={sendingReq}>
+                {sendingReq ? 'Submitting…' : 'Submit Change Request'}
+              </button>
+            </div>
+          </form>
+
+          {filteredRequests.length > 0 && (
+            <div style={{ marginTop: 18 }}>
+              <div className="panel-title" style={{ marginBottom: 8 }}>Recent Change Requests</div>
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Requested</th>
+                      <th>Date</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredRequests.map((item) => (
+                      <tr key={item.id}>
+                        <td>
+                          {item.requestedPhone && <div>Phone: {item.requestedPhone}</div>}
+                          {item.requestedAlternateEmail && <div>Email: {item.requestedAlternateEmail}</div>}
+                        </td>
+                        <td>{formatShortDate(item.createdAt)}</td>
+                        <td><span className={`status-pill ${item.status === 'pending' ? 'pending' : item.status === 'rejected' ? 'inactive' : ''}`}>{item.status}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </section>
+
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <div className="panel-title">Change Account Password</div>
+              <div className="panel-caption">Uses shared secure session password rotation</div>
+            </div>
+          </div>
+          <form className="view-grid" onSubmit={submitPasswordChange}>
+            <div className="field">
+              <label htmlFor="cur-pw">Current Password</label>
+              <input id="cur-pw" className="input" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
+            </div>
+            <div className="field">
+              <label htmlFor="new-pw">New Password</label>
+              <input id="new-pw" className="input" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+              <span className="helper">Minimum 12 characters with uppercase, lowercase, and a number.</span>
+            </div>
+            <div className="field">
+              <label htmlFor="conf-pw">Confirm New Password</label>
+              <input id="conf-pw" className="input" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />
+            </div>
+            <div>
+              <button className="btn btn-primary" type="submit" disabled={changingPass}>
+                {changingPass ? 'Updating…' : 'Update Password'}
               </button>
             </div>
           </form>
@@ -163,6 +432,8 @@ export function AttendanceTimetableView({
   query: string;
   onAuthError: (err: unknown) => void;
 }) {
+  const [scope, setScope] = useState<'semester' | 'month' | 'year'>('semester');
+  const [selectedMonth, setSelectedMonth] = useState('');
   const [attendance, setAttendance] = useState<AttendanceResponse | null>(null);
   const [timetable, setTimetable] = useState<TimetableResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -172,13 +443,15 @@ export function AttendanceTimetableView({
     let active = true;
     setLoading(true);
     setError('');
+    const monthParam = scope === 'month' && selectedMonth ? `&month=${encodeURIComponent(selectedMonth)}` : '';
     Promise.all([
-      studentRequest<AttendanceResponse>('/student/attendance', csrf),
+      studentRequest<AttendanceResponse>(`/student/attendance?scope=${scope}${monthParam}`, csrf),
       studentRequest<TimetableResponse>('/student/timetable', csrf),
     ])
       .then(([attData, ttData]) => {
         if (!active) return;
         setAttendance(attData);
+        if (!selectedMonth && attData.activeMonth) setSelectedMonth(attData.activeMonth);
         setTimetable(ttData);
       })
       .catch((cause) => {
@@ -192,15 +465,23 @@ export function AttendanceTimetableView({
     return () => {
       active = false;
     };
-  }, [csrf, onAuthError]);
+  }, [csrf, scope, selectedMonth, onAuthError]);
 
-  if (loading) return <div className="panel">Loading attendance and weekly timetable…</div>;
+  if (loading) return <div className="panel">Loading attendance, holidays, and weekly timetable…</div>;
   if (error) return <div className="notice-banner warn">{error}</div>;
 
   const q = query.trim().toLowerCase();
   const filteredSubjects = (attendance?.subjects ?? []).filter(
     (s) => !q || s.courseCode.toLowerCase().includes(q) || s.courseTitle.toLowerCase().includes(q),
   );
+
+  const filteredHolidays = (attendance?.upcomingHolidays ?? []).filter(
+    (h) => !q || h.title.toLowerCase().includes(q) || h.holidayType.toLowerCase().includes(q) || h.description.toLowerCase().includes(q),
+  );
+
+  const timeBands = Array.from(
+    new Set((timetable?.slots ?? []).map((slot) => `${slot.startTime} - ${slot.endTime}`)),
+  ).sort();
 
   return (
     <div className="view-grid">
@@ -209,17 +490,82 @@ export function AttendanceTimetableView({
           <div className="eyebrow">ACADEMIC SCHEDULE</div>
           <h1 className="page-title">Attendance &amp; Timetable</h1>
           <p className="page-subtitle">
-            Semester {attendance?.semester ?? '—'} · Overall attendance:{' '}
+            {scope === 'month' ? `Month (${attendance?.activeMonth || '—'})` : scope === 'year' ? `Academic Year (${attendance?.academicYear})` : `Semester ${attendance?.semester ?? '—'}`} · Overall attendance:{' '}
             <strong>{attendance?.overallPercentage !== null && attendance?.overallPercentage !== undefined ? `${attendance.overallPercentage}%` : '—'}</strong>{' '}
             ({attendance?.attendedClasses ?? 0}/{attendance?.totalClasses ?? 0} classes)
           </p>
         </div>
+
+        <div className="heading-actions" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="tab-strip" role="tablist" aria-label="Attendance scope">
+            <button type="button" className={`tab-btn ${scope === 'month' ? 'active' : ''}`} onClick={() => setScope('month')}>Month-wise</button>
+            <button type="button" className={`tab-btn ${scope === 'semester' ? 'active' : ''}`} onClick={() => setScope('semester')}>Semester-wise</button>
+            <button type="button" className={`tab-btn ${scope === 'year' ? 'active' : ''}`} onClick={() => setScope('year')}>Year-wise</button>
+          </div>
+          {scope === 'month' && (attendance?.availableMonths?.length ?? 0) > 0 && (
+            <select
+              aria-label="Select month"
+              className="select-input input"
+              value={selectedMonth || attendance?.activeMonth || ''}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+            >
+              {attendance?.availableMonths.map((m) => (
+                <option key={m.month} value={m.month}>{m.label}</option>
+              ))}
+            </select>
+          )}
+        </div>
+      </div>
+
+      <div className="student-split">
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <div className="panel-title">Subject Attendance Bar Graph</div>
+              <div className="panel-caption">Each subject shown as a bar with attendance % against the 75% threshold</div>
+            </div>
+          </div>
+          <AttendanceSubjectBarGraph
+            subjects={filteredSubjects.map((s) => ({
+              courseCode: s.courseCode,
+              courseTitle: s.courseTitle,
+              attendedClasses: s.attendedClasses,
+              totalClasses: s.totalClasses,
+              percentage: s.percentage ?? 0,
+            }))}
+          />
+        </section>
+
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <div className="panel-title">Upcoming Holidays</div>
+              <div className="panel-caption">Official campus academic &amp; festival calendar</div>
+            </div>
+          </div>
+          {filteredHolidays.length === 0 ? (
+            <div className="empty-state">No upcoming holidays match your filter.</div>
+          ) : (
+            <div className="notifications">
+              {filteredHolidays.map((h) => (
+                <div key={h.id} className="notice">
+                  <div className="notice-mark" style={{ background: '#e9f7f3', color: '#178f73' }}>★</div>
+                  <div>
+                    <div className="notice-title">{h.title}</div>
+                    <div className="notice-copy">{h.description || 'Campus holiday'}</div>
+                    <div className="activity-time">{formatShortDate(h.date)} · {h.holidayType.toUpperCase()}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
 
       <section className="panel table-panel">
         <div className="panel-heading">
           <div>
-            <div className="panel-title">Subject-wise Attendance</div>
+            <div className="panel-title">Subject-wise Attendance Breakdown</div>
             <div className="panel-caption">Minimum 75% attendance is recommended across all enrolled courses</div>
           </div>
         </div>
@@ -244,9 +590,7 @@ export function AttendanceTimetableView({
                   const latest = subject.recentLogs[0];
                   return (
                     <tr key={subject.id}>
-                      <td>
-                        <div className="primary-text">{subject.courseCode} — {subject.courseTitle}</div>
-                      </td>
+                      <td><div className="primary-text">{subject.courseCode} — {subject.courseTitle}</div></td>
                       <td>{subject.attendedClasses} / {subject.totalClasses}</td>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 150 }}>
@@ -256,12 +600,8 @@ export function AttendanceTimetableView({
                           <strong className={low ? 'attendance-warn' : ''}>{subject.percentage !== null ? `${subject.percentage}%` : '—'}</strong>
                         </div>
                       </td>
-                      <td>
-                        <span className={`status-pill ${low ? 'pending' : ''}`}>{low ? 'Below 75%' : 'On Track'}</span>
-                      </td>
-                      <td>
-                        {latest ? `${formatShortDate(latest.date)} (${latest.status})` : '—'}
-                      </td>
+                      <td><span className={`status-pill ${low ? 'pending' : ''}`}>{low ? 'Below 75%' : 'On Track'}</span></td>
+                      <td>{latest ? `${formatShortDate(latest.date)} (${latest.status})` : '—'}</td>
                     </tr>
                   );
                 })}
@@ -271,45 +611,62 @@ export function AttendanceTimetableView({
         )}
       </section>
 
-      <section className="panel">
+      <section className="panel table-panel">
         <div className="panel-heading">
           <div>
             <div className="panel-title">Weekly Class Timetable ({timetable?.classId})</div>
-            <div className="panel-caption">Monday through Saturday schedule for Semester {timetable?.semester}</div>
+            <div className="panel-caption">Tabular weekly schedule (Monday through Saturday) — Semester {timetable?.semester}</div>
           </div>
         </div>
         {!timetable || timetable.slots.length === 0 ? (
           <div className="empty-state">No timetable slots published for your class yet.</div>
         ) : (
-          <div className="timetable-grid">
-            {timetable.days.map((day) => {
-              const daySlots = timetable.slots.filter(
-                (slot) =>
-                  slot.dayOfWeek === day &&
-                  (!q ||
-                    slot.courseCode.toLowerCase().includes(q) ||
-                    slot.courseTitle.toLowerCase().includes(q) ||
-                    slot.room.toLowerCase().includes(q)),
-              );
-              return (
-                <div key={day} className="day-card">
-                  <div className="day-title">{day}</div>
-                  {daySlots.length === 0 ? (
-                    <div className="secondary-text">No classes scheduled</div>
-                  ) : (
-                    <div className="slot-list">
-                      {daySlots.map((slot) => (
-                        <div key={slot.id} className="slot-item">
-                          <div className="slot-time">{slot.startTime} – {slot.endTime} · {slot.slotType.toUpperCase()}</div>
-                          <div className="slot-course">{slot.courseCode}: {slot.courseTitle}</div>
-                          <div className="slot-meta">{slot.facultyName} · Room {slot.room}</div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+          <div className="table-wrap">
+            <table className="timetable-table">
+              <thead>
+                <tr>
+                  <th>Time Slot</th>
+                  {timetable.days.map((day) => (
+                    <th key={day}>{day}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {timeBands.map((band) => (
+                  <tr key={band}>
+                    <td className="primary-text" style={{ whiteSpace: 'nowrap' }}>{band}</td>
+                    {timetable.days.map((day) => {
+                      const matches = timetable.slots.filter(
+                        (slot) =>
+                          slot.dayOfWeek === day &&
+                          `${slot.startTime} - ${slot.endTime}` === band &&
+                          (!q ||
+                            slot.courseCode.toLowerCase().includes(q) ||
+                            slot.courseTitle.toLowerCase().includes(q) ||
+                            slot.room.toLowerCase().includes(q)),
+                      );
+                      return (
+                        <td key={day}>
+                          {matches.length === 0 ? (
+                            <span className="secondary-text">—</span>
+                          ) : (
+                            <div style={{ display: 'grid', gap: 6 }}>
+                              {matches.map((slot) => (
+                                <div key={slot.id} className="timetable-cell-slot">
+                                  <span className="slot-time">{slot.courseCode} · {slot.slotType.toUpperCase()}</span>
+                                  <span className="primary-text">{slot.courseTitle}</span>
+                                  <span className="secondary-text">{slot.facultyName} · {slot.room}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </section>
@@ -397,7 +754,7 @@ export function CoursesAssignmentsView({
         <div>
           <div className="eyebrow">LEARNING RESOURCES</div>
           <h1 className="page-title">Courses &amp; Assignments</h1>
-          <p className="page-subtitle">Semester {data?.semester ?? '—'} enrolled subjects, syllabus links, and assignment submissions</p>
+          <p className="page-subtitle">Semester {data?.semester ?? '—'} enrolled subjects, syllabus, assignment materials, and submissions</p>
         </div>
       </div>
 
@@ -445,8 +802,8 @@ export function CoursesAssignmentsView({
       <section className="panel table-panel">
         <div className="panel-heading">
           <div>
-            <div className="panel-title">Assignments ({assignments.length})</div>
-            <div className="panel-caption">Track deadlines, submit notes/links, and view graded feedback</div>
+            <div className="panel-title">Assignments &amp; Assignment Materials ({assignments.length})</div>
+            <div className="panel-caption">Download attached rubrics/datasets/templates, submit work, and track grades</div>
           </div>
         </div>
         {assignments.length === 0 ? (
@@ -456,7 +813,7 @@ export function CoursesAssignmentsView({
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Assignment</th>
+                  <th>Assignment &amp; Materials</th>
                   <th>Course</th>
                   <th>Due Date</th>
                   <th>Status</th>
@@ -470,9 +827,19 @@ export function CoursesAssignmentsView({
                   const pillClass = status === 'pending' ? 'pending' : status === 'late' ? 'inactive' : '';
                   return (
                     <tr key={item.id}>
-                      <td>
+                      <td style={{ whiteSpace: 'normal', minWidth: 240 }}>
                         <div className="primary-text">{item.title}</div>
-                        <div className="secondary-text">{item.description}</div>
+                        <div className="secondary-text" style={{ marginBottom: 6 }}>{item.description}</div>
+                        <div className="material-links">
+                          {item.resourceUrl && (
+                            <a className="material-chip" href={item.resourceUrl} target="_blank" rel="noreferrer">Brief ↗</a>
+                          )}
+                          {(item.materials ?? []).map((mat, idx) => (
+                            <a key={idx} className="material-chip" href={mat.url} target="_blank" rel="noreferrer">
+                              {mat.title} ({mat.kind}) ↗
+                            </a>
+                          ))}
+                        </div>
                       </td>
                       <td>{item.courseCode}</td>
                       <td>{formatShortDate(item.dueDate)}</td>

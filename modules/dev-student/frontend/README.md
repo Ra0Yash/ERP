@@ -1,3 +1,3 @@
 # modules/dev-student/frontend
 
-Reserved for this part of the integrated College ERP. No application implementation exists yet. Technology choices and module integration conventions are pending team decisions.
+React + TypeScript Student Portal UI under `src/` (`StudentPortal.tsx`, `api.ts`, `student.css`, and `components/`), routed at `/student/*` from `apps/web/src/main.tsx`.
