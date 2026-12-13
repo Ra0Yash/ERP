@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import AdminPortal from '../../../modules/shivank-admin/frontend/src/AdminPortal';
 import StudentPortal from '../../../modules/dev-student/frontend/src/StudentPortal';
 import LibraryPortal from '../../../modules/saurabh-library/frontend/src/LibraryPortal';
+import ParentPortal from '../../../modules/shivank-parent/frontend/src/ParentPortal';
 
-type PortalMode = 'admin' | 'student' | 'library';
+type PortalMode = 'admin' | 'student' | 'library' | 'parent';
 const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR']);
 
 /**
@@ -17,6 +18,7 @@ function readExplicitPortal(): PortalMode | null {
   const hash = window.location.hash.toLowerCase();
   if (pathname === '/student' || pathname.startsWith('/student/') || hash.includes('student')) return 'student';
   if (pathname === '/library' || pathname.startsWith('/library/') || hash.includes('library')) return 'library';
+  if (pathname === '/parent' || pathname.startsWith('/parent/') || hash.includes('parent')) return 'parent';
   if (hash.includes('admin')) return 'admin';
   return null;
 }
@@ -51,7 +53,9 @@ export default function App() {
       .then((payload: { data?: { assignments?: Array<{ role: string }> } } | null) => {
         const assignments = payload?.data?.assignments ?? [];
         if (assignments.length > 0 && !assignments.some((entry) => ADMIN_ROLES.has(entry.role))) {
-          setPortal(assignments.some((entry) => entry.role === 'STUDENT') ? 'student' : 'library');
+          if (assignments.some((entry) => entry.role === 'STUDENT')) setPortal('student');
+          else if (assignments.some((entry) => entry.role === 'PARENT')) setPortal('parent');
+          else setPortal('library');
         }
       })
       .catch(() => undefined)
@@ -69,6 +73,8 @@ export default function App() {
       window.history.pushState(null, '', '/student');
     } else if (next === 'library') {
       window.history.pushState(null, '', '/library');
+    } else if (next === 'parent') {
+      window.history.pushState(null, '', '/parent');
     } else {
       window.history.pushState(null, '', '/');
     }
@@ -95,6 +101,10 @@ export default function App() {
     return <LibraryPortal onSwitchToAdmin={() => switchPortal('admin')} />;
   }
 
+  if (portal === 'parent') {
+    return <ParentPortal onSwitchToAdmin={() => switchPortal('admin')} />;
+  }
+
   return (
     <>
       <div style={{ position: 'fixed', top: 20, left: '50%', transform: 'translateX(-50%)', zIndex: 15, display: 'flex', gap: 8 }}>
@@ -103,6 +113,9 @@ export default function App() {
         </button>
         <button type="button" className="btn btn-light" style={{ height: 32 }} onClick={() => switchPortal('library')}>
           Library Portal ↗
+        </button>
+        <button type="button" className="btn btn-light" style={{ height: 32 }} onClick={() => switchPortal('parent')}>
+          Parent Portal ↗
         </button>
       </div>
       <AdminPortal />

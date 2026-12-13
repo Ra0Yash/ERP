@@ -25,10 +25,32 @@ function isLibraryPath(pathname: string): boolean {
   return pathname === '/library' || pathname.startsWith('/library/');
 }
 
+/**
+ * Purpose: Determine whether the current browser pathname targets the Parent Portal.
+ * Inputs: Browser pathname string.
+ * Outputs: Boolean true for /parent or /parent/*.
+ * Side Effects: None.
+ */
+function isParentPath(pathname: string): boolean {
+  return pathname === '/parent' || pathname.startsWith('/parent/');
+}
+
 function isStudentOnly(actor: PortalActor): boolean {
   const roles = actor.assignments.map((entry) => entry.role);
   const hasAdminOrMentor = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'].includes(role));
   return roles.includes('STUDENT') && Boolean(actor.studentId) && !hasAdminOrMentor;
+}
+
+/**
+ * Purpose: Determine whether an authenticated actor should route automatically to the Parent Portal.
+ * Inputs: Hydrated PortalActor from /api/auth/me.
+ * Outputs: Boolean true when user holds PARENT role without administrative, mentor, or student roles.
+ * Side Effects: None.
+ */
+function isParentOnly(actor: PortalActor): boolean {
+  const roles = actor.assignments.map((entry) => entry.role);
+  const hasAdminOrMentor = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'].includes(role));
+  return roles.includes('PARENT') && !hasAdminOrMentor && !roles.includes('STUDENT');
 }
 
 async function fetchJson<T>(path: string, csrf: string, init: RequestInit = {}): Promise<T> {
@@ -59,6 +81,10 @@ function RootGateway({ onRoute }: { onRoute: (path: string) => void }) {
       const actor = await fetchJson<PortalActor>('/auth/me', token.token);
       if (isStudentOnly(actor) && !actor.mustChangePassword) {
         onRoute('/student/dashboard');
+        return;
+      }
+      if (isParentOnly(actor) && !actor.mustChangePassword) {
+        onRoute('/parent/overview');
         return;
       }
       setDelegateToAdmin(true);
@@ -152,7 +178,8 @@ function RootGateway({ onRoute }: { onRoute: (path: string) => void }) {
           </button>
         </form>
         <div className="helper">
-          Students can also open <a href="/student" style={{ color: '#178f73', fontWeight: 600 }}>/student</a> directly.
+          Students can open <a href="/student" style={{ color: '#178f73', fontWeight: 600 }}>/student</a> and parents can open{' '}
+          <a href="/parent" style={{ color: '#178f73', fontWeight: 600 }}>/parent</a> directly.
         </div>
       </div>
     </div>
@@ -176,7 +203,7 @@ function PortalRouter() {
   }, []);
 
   if (isAdminPath(pathname)) return <AdminPortal />;
-  if (isStudentPath(pathname) || isLibraryPath(pathname) || window.location.hash) return <App />;
+  if (isStudentPath(pathname) || isLibraryPath(pathname) || isParentPath(pathname) || window.location.hash) return <App />;
   return <RootGateway onRoute={navigate} />;
 }
 
