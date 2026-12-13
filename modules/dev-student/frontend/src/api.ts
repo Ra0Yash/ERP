@@ -13,6 +13,16 @@ export type CurrentActor = {
   mustChangePassword: boolean;
 };
 
+export type ProfileChangeRequestItem = {
+  id: string;
+  requestedPhone: string;
+  requestedAlternateEmail: string;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewNote: string;
+  createdAt: string;
+};
+
 export type StudentProfileData = {
   _id: string;
   studentId: string;
@@ -25,6 +35,8 @@ export type StudentProfileData = {
   semester: number;
   academicYear: string;
   admissionBatch: string;
+  program: string;
+  avatarUrl: string;
   mentorName: string;
   collegeEmail: string;
   phone: string;
@@ -33,6 +45,13 @@ export type StudentProfileData = {
   guardianPhone: string;
   currentAddress: string;
   status: 'active' | 'inactive' | 'graduated';
+  courses?: Array<{
+    courseCode: string;
+    title: string;
+    credits: number;
+    facultyName: string;
+  }>;
+  changeRequests?: ProfileChangeRequestItem[];
 };
 
 export type TimetableSlotItem = {
@@ -47,11 +66,21 @@ export type TimetableSlotItem = {
   slotType: 'lecture' | 'lab' | 'tutorial';
 };
 
+export type SubjectAttendancePoint = {
+  courseCode: string;
+  courseTitle: string;
+  attendedClasses: number;
+  totalClasses: number;
+  percentage: number;
+};
+
 export type DashboardResponse = {
   profile: {
     studentId: string;
     rollNumber: string;
     fullName: string;
+    program: string;
+    avatarUrl: string;
     departmentCode: string;
     departmentName: string;
     classId: string;
@@ -65,43 +94,54 @@ export type DashboardResponse = {
     attendedClasses: number;
     totalClasses: number;
     pendingAssignments: number;
-    upcomingExamsCount: number;
+    gatepassesCount: number;
+    complaintsCount: number;
+  };
+  subjectAttendance: SubjectAttendancePoint[];
+  feeSummary: {
+    available: boolean;
+    totalBilled: number;
+    totalPaid: number;
+    totalDue: number;
   };
   activeDay: string;
   todaySchedule: TimetableSlotItem[];
   upcomingAssignments: Array<{ id: string; courseCode: string; title: string; dueDate: string }>;
-  upcomingExams: Array<{
-    examCode: string;
-    courseCode: string;
-    courseTitle: string;
-    examType: string;
-    examDate: string;
-    timeSlot: string;
-    venue: string;
-  }>;
   announcements: Array<{
     id: string;
     title: string;
     message: string;
-    category: string;
+    category: 'academic' | 'exam' | 'campus' | 'general';
     tone: 'info' | 'warning';
     publishedAt: string;
   }>;
 };
 
 export type AttendanceResponse = {
+  scope: 'semester' | 'month' | 'year';
+  activeMonth: string;
+  availableMonths: Array<{ month: string; label: string }>;
   semester: number;
+  academicYear: string;
   overallPercentage: number | null;
   totalClasses: number;
   attendedClasses: number;
   subjects: Array<{
     id: string;
+    semester: number;
     courseCode: string;
     courseTitle: string;
     totalClasses: number;
     attendedClasses: number;
     percentage: number | null;
     recentLogs: Array<{ date: string; status: 'present' | 'absent' | 'late'; topic: string }>;
+  }>;
+  upcomingHolidays: Array<{
+    id: string;
+    title: string;
+    date: string;
+    holidayType: string;
+    description: string;
   }>;
 };
 
@@ -133,6 +173,7 @@ export type CoursesResponse = {
     dueDate: string;
     maxMarks: number;
     resourceUrl: string;
+    materials: Array<{ title: string; url: string; kind: 'template' | 'dataset' | 'rubric' | 'reference' }>;
     submission: {
       status: 'pending' | 'submitted' | 'graded' | 'late';
       submittedAt: string | null;
@@ -144,11 +185,52 @@ export type CoursesResponse = {
   }>;
 };
 
+export type ExamRequestItem = {
+  id: string;
+  requestType: 'revaluation' | 'rechecking' | 'exam_form';
+  semester: number;
+  courseCode: string;
+  subjects: string[];
+  reason: string;
+  status: 'submitted' | 'under_review' | 'completed';
+  createdAt: string;
+};
+
 export type ResultsResponse = {
   available: boolean;
   source: string;
   note: string;
-  upcomingExams: DashboardResponse['upcomingExams'];
+  collegeLabel: string;
+  studentMeta: {
+    studentId: string;
+    rollNumber: string;
+    fullName: string;
+    program: string;
+    departmentName: string;
+    currentSemester: number;
+  };
+  semestersAvailable: number[];
+  selectedSemester: string;
+  upcomingExams: Array<{
+    examCode: string;
+    courseCode: string;
+    courseTitle: string;
+    examType: string;
+    examDate: string;
+    timeSlot: string;
+    venue: string;
+  }>;
+  internalMarks: Array<{
+    semester: number;
+    courseCode: string;
+    courseTitle: string;
+    test1Marks: number;
+    test2Marks: number;
+    assignmentMarks: number;
+    attendanceMarks: number;
+    totalInternal: number;
+    maxInternal: number;
+  }>;
   publishedResults: Array<{
     semester: number;
     academicYear: string;
@@ -169,6 +251,7 @@ export type ResultsResponse = {
       status: string;
     }>;
   }>;
+  examRequests: ExamRequestItem[];
 };
 
 export type FeesResponse = {
@@ -198,6 +281,79 @@ export type FeesResponse = {
     mode: string;
     remarks: string;
   }>;
+};
+
+export type LibraryBookItem = {
+  issueId: string;
+  isbn: string;
+  bookTitle: string;
+  author: string;
+  issuedAt: string;
+  dueDate: string;
+  reissueCount: number;
+  maxReissues: number;
+  overdueDays: number;
+  fineAmount: number;
+  status: 'ISSUED' | 'OVERDUE' | 'RETURNED';
+  canReissueOnline: boolean;
+};
+
+export type LibraryResponse = {
+  available: boolean;
+  source: string;
+  note: string;
+  finePerDayInr: number;
+  totalFineInr: number;
+  books: LibraryBookItem[];
+};
+
+export type PlacementDriveItem = {
+  id: string;
+  companyName: string;
+  role: string;
+  ctc: string;
+  location: string;
+  driveDate: string;
+  deadline: string;
+  minCgpa: number;
+  eligibleBranches: string[];
+  applyLink: string;
+  description: string;
+  application: {
+    id: string;
+    status: 'applied' | 'shortlisted' | 'selected' | 'rejected';
+    resumeUrl: string;
+    skills: string;
+    coverNote: string;
+    appliedAt: string;
+  } | null;
+};
+
+export type PlacementResponse = {
+  drives: PlacementDriveItem[];
+};
+
+export type GatepassItem = {
+  id: string;
+  passType: 'day_out' | 'weekend' | 'medical' | 'home';
+  destination: string;
+  reason: string;
+  outDate: string;
+  returnDate: string;
+  status: 'pending' | 'approved' | 'rejected';
+  remarks: string;
+  createdAt: string;
+};
+
+export type ComplaintItem = {
+  id: string;
+  category: 'academic' | 'hostel' | 'facility' | 'transport' | 'other';
+  subject: string;
+  description: string;
+  priority: 'low' | 'medium' | 'high';
+  status: 'open' | 'in_review' | 'resolved';
+  resolutionNote: string;
+  createdAt: string;
 };
 
 export class ApiHttpError extends Error {

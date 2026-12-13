@@ -12,6 +12,8 @@ const studentProfileSchema = new Schema({
   semester: { type: Number, required: true, min: 1, max: 12 },
   academicYear: { type: String, required: true, trim: true, maxlength: 20 },
   admissionBatch: { type: String, required: true, trim: true, maxlength: 30 },
+  program: { type: String, trim: true, maxlength: 80, default: 'B.Tech' },
+  avatarUrl: { type: String, trim: true, maxlength: 280000, default: '' },
   mentorName: { type: String, trim: true, maxlength: 120, default: 'Assigned Class Mentor' },
   collegeEmail: { type: String, trim: true, lowercase: true, maxlength: 254, default: '' },
   phone: { type: String, trim: true, maxlength: 20, default: '' },

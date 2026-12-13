@@ -7,18 +7,37 @@ import {
   type DashboardResponse,
 } from './api';
 import { AttendanceTimetableView, CoursesAssignmentsView, ProfileView } from './components/AcademicViews';
-import { FeesView, ResultsView } from './components/ContractViews';
+import { ServicesView } from './components/CampusServicesView';
+import { AttendanceSubjectPointGraph, FeeDonutChart } from './components/Charts';
+import { FeesView, LibraryView, PlacementView, ResultsView } from './components/ContractViews';
 import './student.css';
 
-type StudentRoute = 'dashboard' | 'profile' | 'attendance' | 'courses' | 'results' | 'fees';
+type StudentRoute =
+  | 'dashboard'
+  | 'profile'
+  | 'attendance'
+  | 'courses'
+  | 'results'
+  | 'fees'
+  | 'library'
+  | 'placement'
+  | 'services';
 
-const NAV_ITEMS: Array<{ route: StudentRoute; label: string; icon: string; group: 'overview' | 'academics' | 'records' }> = [
+const NAV_ITEMS: Array<{
+  route: StudentRoute;
+  label: string;
+  icon: string;
+  group: 'overview' | 'academics' | 'records' | 'campus';
+}> = [
   { route: 'dashboard', label: 'Dashboard', icon: '⌂', group: 'overview' },
   { route: 'profile', label: 'Profile & Academics', icon: '♙', group: 'overview' },
   { route: 'attendance', label: 'Attendance & Timetable', icon: '◷', group: 'academics' },
   { route: 'courses', label: 'Courses & Assignments', icon: '▤', group: 'academics' },
-  { route: 'results', label: 'Exam Results', icon: '✎', group: 'records' },
-  { route: 'fees', label: 'Fee Status (Read-Only)', icon: '₹', group: 'records' },
+  { route: 'results', label: 'Exam Results & Forms', icon: '✎', group: 'records' },
+  { route: 'fees', label: 'Fee Status & Receipts', icon: '₹', group: 'records' },
+  { route: 'library', label: 'Library Management', icon: '▣', group: 'campus' },
+  { route: 'placement', label: 'Placements', icon: '★', group: 'campus' },
+  { route: 'services', label: 'Gatepass & Complaints', icon: '⇥', group: 'campus' },
 ];
 
 function routeFromPathname(pathname: string): StudentRoute {
@@ -30,6 +49,9 @@ function routeFromPathname(pathname: string): StudentRoute {
   if (suffix === 'courses' || suffix === 'assignments') return 'courses';
   if (suffix === 'results') return 'results';
   if (suffix === 'fees') return 'fees';
+  if (suffix === 'library') return 'library';
+  if (suffix === 'placement') return 'placement';
+  if (suffix === 'services' || suffix === 'gatepass' || suffix === 'complaints') return 'services';
   return 'dashboard';
 }
 
@@ -163,7 +185,7 @@ export default function StudentPortal() {
         <div className="login-card">
           <Brand />
           <h1>Student Sign In</h1>
-          <p>Sign in with your college student login ID to view attendance, courses, and results.</p>
+          <p>Sign in with your college student login ID to view attendance, courses, library, placements, and results.</p>
           {authNotice && <div className="login-error" role="alert" style={{ marginBottom: 14 }}>{authNotice}</div>}
           <form className="login-form" onSubmit={handleLogin}>
             <div className="field">
@@ -192,7 +214,7 @@ export default function StudentPortal() {
             {loginError && <div className="login-error" role="alert">{loginError}</div>}
             <button className="btn btn-primary" type="submit">Sign in securely</button>
           </form>
-          <a className="portal-switch-link" href="/">Staff / Administration Portal →</a>
+          <a className="portal-switch-link" href="/admin">Staff / Administration Portal →</a>
         </div>
       </div>
     );
@@ -213,7 +235,7 @@ export default function StudentPortal() {
             Your account ({actor.loginId}) does not have an active <code>STUDENT</code> assignment with a linked Student ID.
           </p>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <a className="btn btn-primary" href="/" style={{ display: 'inline-grid', placeItems: 'center' }}>Go to Admin Portal</a>
+            <a className="btn btn-primary" href="/admin" style={{ display: 'inline-grid', placeItems: 'center' }}>Go to Admin Portal</a>
             <button className="btn" type="button" onClick={() => void handleLogout()}>Sign out</button>
           </div>
         </div>
@@ -258,12 +280,22 @@ export default function StudentPortal() {
           ))}
         </nav>
 
+        <div className="nav-label">Campus &amp; Career</div>
+        <nav className="nav-list">
+          {NAV_ITEMS.filter((i) => i.group === 'campus').map((item) => (
+            <button key={item.route} className={`nav-item ${route === item.route ? 'active' : ''}`} onClick={() => navigate(item.route)}>
+              <span className="nav-icon" aria-hidden="true">{item.icon}</span>
+              {item.label}
+            </button>
+          ))}
+        </nav>
+
         <div className="sidebar-bottom">
           <div className="campus-chip">
             <div className="campus-avatar">✦</div>
             <div>
               <div className="campus-title">{actor.studentId}</div>
-              <div className="campus-caption">Read-safe student workspace</div>
+              <div className="campus-caption">Student Portal workspace</div>
             </div>
           </div>
         </div>
@@ -301,8 +333,11 @@ export default function StudentPortal() {
           {route === 'profile' && <ProfileView csrf={csrf} onSuccess={flash} onAuthError={handleAuthError} />}
           {route === 'attendance' && <AttendanceTimetableView csrf={csrf} query={query} onAuthError={handleAuthError} />}
           {route === 'courses' && <CoursesAssignmentsView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
-          {route === 'results' && <ResultsView csrf={csrf} onAuthError={handleAuthError} />}
+          {route === 'results' && <ResultsView csrf={csrf} onSuccess={flash} onAuthError={handleAuthError} />}
           {route === 'fees' && <FeesView csrf={csrf} onAuthError={handleAuthError} />}
+          {route === 'library' && <LibraryView csrf={csrf} onSuccess={flash} onAuthError={handleAuthError} />}
+          {route === 'placement' && <PlacementView csrf={csrf} onSuccess={flash} onAuthError={handleAuthError} />}
+          {route === 'services' && <ServicesView csrf={csrf} onSuccess={flash} onAuthError={handleAuthError} />}
         </div>
       </main>
 
@@ -323,6 +358,7 @@ function DashboardView({
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [noticeTab, setNoticeTab] = useState<'all' | 'exam'>('all');
 
   useEffect(() => {
     let active = true;
@@ -347,6 +383,10 @@ function DashboardView({
   if (loading) return <div className="panel">Loading student dashboard…</div>;
   if (error || !data) return <div className="notice-banner warn">{error || 'Dashboard unavailable.'}</div>;
 
+  const filteredNotices = data.announcements.filter((item) =>
+    noticeTab === 'exam' ? item.category === 'exam' : item.category !== 'exam',
+  );
+
   return (
     <div className="view-grid">
       <div className="page-heading">
@@ -357,9 +397,10 @@ function DashboardView({
             Roll No {data.profile.rollNumber} · Semester {data.profile.semester} ({data.profile.academicYear}) · Mentor: {data.profile.mentorName}
           </p>
         </div>
-        <div className="heading-actions">
-          <button className="btn" type="button" onClick={() => onNavigate('profile')}>Edit Contact</button>
-          <button className="btn btn-primary" type="button" onClick={() => onNavigate('courses')}>View Courses</button>
+        <div className="heading-actions" style={{ flexWrap: 'wrap' }}>
+          <button className="btn" type="button" onClick={() => onNavigate('services')}>Request Gatepass</button>
+          <button className="btn" type="button" onClick={() => onNavigate('services')}>File Complaint</button>
+          <button className="btn btn-primary" type="button" onClick={() => onNavigate('courses')}>Courses &amp; Assignments</button>
         </div>
       </div>
 
@@ -380,9 +421,9 @@ function DashboardView({
           <div className="metric-foot">Open submissions this term</div>
         </article>
         <article className="metric-card">
-          <div className="metric-top"><span className="metric-label">Upcoming Exams</span><span className="metric-icon" style={{ background: '#f5effd' }}>★</span></div>
-          <div className="metric-number">{data.metrics.upcomingExamsCount}</div>
-          <div className="metric-foot">Synced from nishta-exam contract</div>
+          <div className="metric-top"><span className="metric-label">Gatepasses &amp; Complaints</span><span className="metric-icon" style={{ background: '#f5effd' }}>⇥</span></div>
+          <div className="metric-number">{data.metrics.gatepassesCount} / {data.metrics.complaintsCount}</div>
+          <div className="metric-foot">Active requests &amp; tickets</div>
         </article>
       </div>
 
@@ -390,10 +431,71 @@ function DashboardView({
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <div className="panel-title">Classes for {data.activeDay}</div>
-              <div className="panel-caption">Today&apos;s scheduled timetable slots for {data.profile.classId}</div>
+              <div className="panel-title">Attendance % by Subject (Point Graph)</div>
+              <div className="panel-caption">Each subject plotted with exact attendance percentage</div>
             </div>
-            <button className="btn btn-light" type="button" onClick={() => onNavigate('attendance')}>Full Timetable</button>
+            <button className="btn btn-light" type="button" onClick={() => onNavigate('attendance')}>Detailed View</button>
+          </div>
+          <AttendanceSubjectPointGraph subjects={data.subjectAttendance} />
+        </section>
+
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <div className="panel-title">Total vs Submitted / Due Fee</div>
+              <div className="panel-caption">Read-only fee breakdown from Finance</div>
+            </div>
+            <button className="btn" type="button" onClick={() => onNavigate('fees')}>View Invoices</button>
+          </div>
+          {data.feeSummary.available ? (
+            <FeeDonutChart
+              totalBilled={data.feeSummary.totalBilled}
+              totalPaid={data.feeSummary.totalPaid}
+              totalDue={data.feeSummary.totalDue}
+            />
+          ) : (
+            <div className="empty-state">Fee ledger not published yet.</div>
+          )}
+        </section>
+      </div>
+
+      <div className="student-two-col">
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <div className="panel-title">Notices &amp; Exam Notifications</div>
+              <div className="panel-caption">Switch between general campus notices and exam notifications</div>
+            </div>
+            <div className="tab-strip">
+              <button type="button" className={`tab-btn ${noticeTab === 'all' ? 'active' : ''}`} onClick={() => setNoticeTab('all')}>Notices</button>
+              <button type="button" className={`tab-btn ${noticeTab === 'exam' ? 'active' : ''}`} onClick={() => setNoticeTab('exam')}>Exam Notifications</button>
+            </div>
+          </div>
+          {filteredNotices.length === 0 ? (
+            <div className="empty-state">No {noticeTab === 'exam' ? 'exam notifications' : 'general notices'} right now.</div>
+          ) : (
+            <div className="notifications">
+              {filteredNotices.map((notice) => (
+                <div key={notice.id} className="notice">
+                  <div className="notice-mark">{notice.tone === 'warning' ? '!' : 'i'}</div>
+                  <div>
+                    <div className="notice-title">{notice.title}</div>
+                    <div className="notice-copy">{notice.message}</div>
+                    <div className="activity-time">{notice.category.toUpperCase()} · {formatShortDate(notice.publishedAt)}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <div className="panel-title">Classes for {data.activeDay} &amp; Quick Services</div>
+              <div className="panel-caption">Scheduled timetable slots and campus support</div>
+            </div>
+            <button className="btn btn-light" type="button" onClick={() => onNavigate('attendance')}>Weekly Table</button>
           </div>
           {data.todaySchedule.length === 0 ? (
             <div className="empty-state">No classes scheduled for {data.activeDay}.</div>
@@ -408,83 +510,13 @@ function DashboardView({
               ))}
             </div>
           )}
-        </section>
 
-        <section className="panel">
-          <div className="panel-heading">
-            <div>
-              <div className="panel-title">Recent Announcements</div>
-              <div className="panel-caption">Campus, department, and class notices</div>
-            </div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+            <button className="btn btn-light" type="button" onClick={() => onNavigate('services')}>Gatepass Portal</button>
+            <button className="btn btn-light" type="button" onClick={() => onNavigate('services')}>Student Complaint</button>
+            <button className="btn" type="button" onClick={() => onNavigate('library')}>Library Books</button>
+            <button className="btn" type="button" onClick={() => onNavigate('placement')}>Placements</button>
           </div>
-          {data.announcements.length === 0 ? (
-            <div className="empty-state">No recent announcements.</div>
-          ) : (
-            <div className="notifications">
-              {data.announcements.map((notice) => (
-                <div key={notice.id} className="notice">
-                  <div className="notice-mark">{notice.tone === 'warning' ? '!' : 'i'}</div>
-                  <div>
-                    <div className="notice-title">{notice.title}</div>
-                    <div className="notice-copy">{notice.message}</div>
-                    <div className="activity-time">{notice.category.toUpperCase()} · {formatShortDate(notice.publishedAt)}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
-
-      <div className="student-two-col">
-        <section className="panel">
-          <div className="panel-heading">
-            <div>
-              <div className="panel-title">Pending Assignments</div>
-              <div className="panel-caption">Next deadlines</div>
-            </div>
-            <button className="btn" type="button" onClick={() => onNavigate('courses')}>Open Assignments</button>
-          </div>
-          {data.upcomingAssignments.length === 0 ? (
-            <div className="empty-state">All published assignments are submitted!</div>
-          ) : (
-            <div className="activity-list">
-              {data.upcomingAssignments.map((item) => (
-                <div key={item.id} className="activity-row">
-                  <div className="activity-icon">▤</div>
-                  <div>
-                    <div className="activity-title"><strong>{item.courseCode}</strong> — {item.title}</div>
-                    <div className="activity-time">Due {formatShortDate(item.dueDate)}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="panel">
-          <div className="panel-heading">
-            <div>
-              <div className="panel-title">Upcoming Exams</div>
-              <div className="panel-caption">Read-only examination schedule</div>
-            </div>
-            <button className="btn" type="button" onClick={() => onNavigate('results')}>Exam Results</button>
-          </div>
-          {data.upcomingExams.length === 0 ? (
-            <div className="empty-state">No upcoming exams published yet.</div>
-          ) : (
-            <div className="activity-list">
-              {data.upcomingExams.map((exam) => (
-                <div key={exam.examCode} className="activity-row">
-                  <div className="activity-icon">✎</div>
-                  <div>
-                    <div className="activity-title"><strong>{exam.courseCode}</strong> — {exam.courseTitle} ({exam.examType})</div>
-                    <div className="activity-time">{formatShortDate(exam.examDate)} · {exam.timeSlot} · {exam.venue}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
         </section>
       </div>
     </div>

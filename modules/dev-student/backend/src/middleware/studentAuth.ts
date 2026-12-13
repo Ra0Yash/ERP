@@ -14,6 +14,8 @@ export type HydratedStudentProfile = {
   semester: number;
   academicYear: string;
   admissionBatch: string;
+  program: string;
+  avatarUrl: string;
   mentorName: string;
   collegeEmail: string;
   phone: string;
@@ -83,6 +85,8 @@ export async function requireStudentAccess(req: Request, res: Response, next: Ne
       semester: profile.semester,
       academicYear: profile.academicYear,
       admissionBatch: profile.admissionBatch,
+      program: profile.program ?? 'B.Tech',
+      avatarUrl: profile.avatarUrl ?? '',
       mentorName: profile.mentorName ?? 'Assigned Class Mentor',
       collegeEmail: profile.collegeEmail ?? '',
       phone: profile.phone ?? '',

@@ -1,28 +1,71 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuthenticated } from '../../../../shared/auth/backend/sessionAuth.js';
+import { AcademicHoliday } from '../../database/models/AcademicHoliday.js';
 import { AssignmentSubmission } from '../../database/models/AssignmentSubmission.js';
 import { AttendanceRecord } from '../../database/models/AttendanceRecord.js';
 import { CourseOffering } from '../../database/models/CourseOffering.js';
+import { ExamServiceRequest } from '../../database/models/ExamServiceRequest.js';
+import { GatepassRequest } from '../../database/models/GatepassRequest.js';
+import { PlacementApplication } from '../../database/models/PlacementApplication.js';
+import { PlacementDrive } from '../../database/models/PlacementDrive.js';
+import { ProfileChangeRequest } from '../../database/models/ProfileChangeRequest.js';
 import { StudentAnnouncement } from '../../database/models/StudentAnnouncement.js';
 import { StudentAssignment } from '../../database/models/StudentAssignment.js';
+import { StudentComplaint } from '../../database/models/StudentComplaint.js';
 import { StudentEnrollment } from '../../database/models/StudentEnrollment.js';
 import { StudentProfile } from '../../database/models/StudentProfile.js';
 import { TimetableSlot, WEEK_DAYS } from '../../database/models/TimetableSlot.js';
-import { fetchStudentExamContract, fetchStudentFeeContract } from './contracts/crossModuleContracts.js';
+import {
+  fetchStudentExamContract,
+  fetchStudentFeeContract,
+  fetchStudentLibraryContract,
+  requestStudentBookReissue,
+} from './contracts/crossModuleContracts.js';
 import { requireStudentAccess, requireStudentCsrf, studentProfileFrom } from './middleware/studentAuth.js';
 
 export const studentRouter = Router();
 
 const objectIdSchema = z.string().regex(/^[a-f\d]{24}$/i);
 
+const safeAvatarSchema = z.string().trim().max(28000).refine(
+  (value) =>
+    value === '' ||
+    /^https?:\/\/\S+$/i.test(value) ||
+    /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(value),
+  'Avatar must be an http(s) URL or a small PNG/JPEG/WEBP image.',
+);
+
 const contactUpdateSchema = z.object({
-  phone: z.string().trim().regex(/^[+\d\s()-]{7,20}$/, 'Enter a valid phone number (7-20 digits).').or(z.literal('')).optional(),
-  alternateEmail: z.string().trim().email('Enter a valid alternate email address.').max(254).or(z.literal('')).optional(),
+  avatarUrl: safeAvatarSchema.optional(),
   guardianContactName: z.string().trim().min(2).max(120).or(z.literal('')).optional(),
   guardianPhone: z.string().trim().regex(/^[+\d\s()-]{7,20}$/, 'Enter a valid guardian phone number.').or(z.literal('')).optional(),
   currentAddress: z.string().trim().max(300).optional(),
-}).strict().refine((body) => Object.keys(body).length > 0, 'Provide at least one contact field to update.');
+}).strict().refine((body) => Object.keys(body).length > 0, 'Provide at least one field to update.');
+
+const contactChangeRequestSchema = z.object({
+  requestedPhone: z.string().trim().regex(/^[+\d\s()-]{7,20}$/, 'Enter a valid mobile number (7-20 digits).').or(z.literal('')).optional(),
+  requestedAlternateEmail: z.string().trim().email('Enter a valid email address.').max(254).or(z.literal('')).optional(),
+  reason: z.string().trim().min(5, 'Enter a reason (at least 5 characters).').max(400),
+}).strict().refine(
+  (body) => Boolean(body.requestedPhone || body.requestedAlternateEmail),
+  'Specify a new mobile number, alternate email, or both.',
+);
+
+const gatepassCreateSchema = z.object({
+  passType: z.enum(['day_out', 'weekend', 'medical', 'home']).default('day_out'),
+  destination: z.string().trim().min(2).max(160),
+  reason: z.string().trim().min(5).max(400),
+  outDate: z.string().trim().min(4).max(40),
+  returnDate: z.string().trim().min(4).max(40),
+}).strict();
+
+const complaintCreateSchema = z.object({
+  category: z.enum(['academic', 'hostel', 'facility', 'transport', 'other']).default('academic'),
+  subject: z.string().trim().min(4).max(160),
+  description: z.string().trim().min(10).max(1000),
+  priority: z.enum(['low', 'medium', 'high']).default('medium'),
+}).strict();
 
 const assignmentSubmissionSchema = z.object({
   submissionText: z.string().trim().min(5, 'Enter a submission note of at least 5 characters.').max(2000),
@@ -30,6 +73,23 @@ const assignmentSubmissionSchema = z.object({
     (value) => /^https?:\/\//i.test(value),
     'Attachment URL must start with http:// or https://.',
   ).or(z.literal('')).optional(),
+}).strict();
+
+const examServiceRequestSchema = z.object({
+  requestType: z.enum(['revaluation', 'rechecking', 'exam_form']),
+  semester: z.coerce.number().int().min(1).max(12),
+  courseCode: z.string().trim().toUpperCase().max(24).optional(),
+  subjects: z.array(z.string().trim().toUpperCase().min(2).max(24)).max(12).optional(),
+  reason: z.string().trim().min(5, 'Provide details or reason (min 5 characters).').max(600),
+}).strict();
+
+const placementApplySchema = z.object({
+  resumeUrl: z.string().trim().url('Provide a valid http(s) resume link.').max(500).refine(
+    (value) => /^https?:\/\//i.test(value),
+    'Resume URL must start with http:// or https://.',
+  ),
+  skills: z.string().trim().min(2).max(300),
+  coverNote: z.string().trim().max(800).optional(),
 }).strict();
 
 studentRouter.use(requireAuthenticated, requireStudentCsrf, requireStudentAccess);
@@ -58,9 +118,19 @@ studentRouter.get('/dashboard', async (_req, res, next) => {
     const profile = studentProfileFrom(res);
     const activeDay = todayWeekdayCode();
 
-    const [enrollments, attendanceRecords, assignments, submissions, todaySlots, announcements, examSummary] = await Promise.all([
+    const [
+      enrollments,
+      attendanceRecords,
+      assignments,
+      submissions,
+      todaySlots,
+      announcements,
+      feeSummary,
+      gatepassCount,
+      complaintCount,
+    ] = await Promise.all([
       StudentEnrollment.find({ studentId: profile.studentId, semester: profile.semester, status: 'enrolled', deletedAt: null }).lean(),
-      AttendanceRecord.find({ studentId: profile.studentId, semester: profile.semester, deletedAt: null }).lean(),
+      AttendanceRecord.find({ studentId: profile.studentId, semester: profile.semester, deletedAt: null }).sort({ courseCode: 1 }).lean(),
       StudentAssignment.find({ classId: profile.classId, semester: profile.semester, deletedAt: null }).sort({ dueDate: 1 }).lean(),
       AssignmentSubmission.find({ studentId: profile.studentId, deletedAt: null }).lean(),
       TimetableSlot.find({ classId: profile.classId, semester: profile.semester, dayOfWeek: activeDay, deletedAt: null })
@@ -75,9 +145,11 @@ studentRouter.get('/dashboard', async (_req, res, next) => {
         ],
       })
         .sort({ publishedAt: -1 })
-        .limit(6)
+        .limit(12)
         .lean(),
-      fetchStudentExamContract(profile.studentId),
+      fetchStudentFeeContract(profile.studentId),
+      GatepassRequest.countDocuments({ studentId: profile.studentId, deletedAt: null }),
+      StudentComplaint.countDocuments({ studentId: profile.studentId, deletedAt: null }),
     ]);
 
     const totalClasses = attendanceRecords.reduce((sum, record) => sum + record.totalClasses, 0);
@@ -97,6 +169,8 @@ studentRouter.get('/dashboard', async (_req, res, next) => {
           studentId: profile.studentId,
           rollNumber: profile.rollNumber,
           fullName: profile.fullName,
+          program: profile.program,
+          avatarUrl: profile.avatarUrl,
           departmentCode: profile.departmentCode,
           departmentName: profile.departmentName,
           classId: profile.classId,
@@ -110,7 +184,21 @@ studentRouter.get('/dashboard', async (_req, res, next) => {
           attendedClasses,
           totalClasses,
           pendingAssignments: pendingAssignments.length,
-          upcomingExamsCount: examSummary.upcomingExams.length,
+          gatepassesCount: gatepassCount,
+          complaintsCount: complaintCount,
+        },
+        subjectAttendance: attendanceRecords.map((record) => ({
+          courseCode: record.courseCode,
+          courseTitle: record.courseTitle,
+          attendedClasses: record.attendedClasses,
+          totalClasses: record.totalClasses,
+          percentage: roundPercent(record.attendedClasses, record.totalClasses) ?? 0,
+        })),
+        feeSummary: {
+          available: feeSummary.available,
+          totalBilled: feeSummary.totalBilled,
+          totalPaid: feeSummary.totalPaid,
+          totalDue: feeSummary.totalDue,
         },
         activeDay,
         todaySchedule: todaySlots.map((slot) => ({
@@ -130,7 +218,6 @@ studentRouter.get('/dashboard', async (_req, res, next) => {
           title: item.title,
           dueDate: item.dueDate,
         })),
-        upcomingExams: examSummary.upcomingExams.slice(0, 4),
         announcements: announcements.map((item) => ({
           id: String(item._id),
           title: item.title,
@@ -146,8 +233,40 @@ studentRouter.get('/dashboard', async (_req, res, next) => {
   }
 });
 
-studentRouter.get('/profile', (_req, res) => {
-  res.json({ data: studentProfileFrom(res) });
+studentRouter.get('/profile', async (_req, res, next) => {
+  try {
+    const profile = studentProfileFrom(res);
+    const [enrollments, changeRequests] = await Promise.all([
+      StudentEnrollment.find({ studentId: profile.studentId, semester: profile.semester, deletedAt: null }).lean(),
+      ProfileChangeRequest.find({ studentId: profile.studentId, deletedAt: null }).sort({ createdAt: -1 }).limit(10).lean(),
+    ]);
+
+    const courseIds = enrollments.map((e) => e.courseOfferingId);
+    const courses = await CourseOffering.find({ _id: { $in: courseIds }, deletedAt: null }).sort({ courseCode: 1 }).lean();
+
+    res.json({
+      data: {
+        ...profile,
+        courses: courses.map((course) => ({
+          courseCode: course.courseCode,
+          title: course.title,
+          credits: course.credits,
+          facultyName: course.facultyName,
+        })),
+        changeRequests: changeRequests.map((reqItem) => ({
+          id: String(reqItem._id),
+          requestedPhone: reqItem.requestedPhone,
+          requestedAlternateEmail: reqItem.requestedAlternateEmail,
+          reason: reqItem.reason,
+          status: reqItem.status,
+          reviewNote: reqItem.reviewNote,
+          createdAt: reqItem.createdAt,
+        })),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
 studentRouter.patch('/profile/contact', async (req, res, next) => {
@@ -156,15 +275,13 @@ studentRouter.patch('/profile/contact', async (req, res, next) => {
     const input = contactUpdateSchema.parse(req.body);
 
     const allowedUpdates: Partial<{
-      phone: string;
-      alternateEmail: string;
+      avatarUrl: string;
       guardianContactName: string;
       guardianPhone: string;
       currentAddress: string;
     }> = {};
 
-    if (input.phone !== undefined) allowedUpdates.phone = input.phone;
-    if (input.alternateEmail !== undefined) allowedUpdates.alternateEmail = input.alternateEmail.toLowerCase();
+    if (input.avatarUrl !== undefined) allowedUpdates.avatarUrl = input.avatarUrl;
     if (input.guardianContactName !== undefined) allowedUpdates.guardianContactName = input.guardianContactName;
     if (input.guardianPhone !== undefined) allowedUpdates.guardianPhone = input.guardianPhone;
     if (input.currentAddress !== undefined) allowedUpdates.currentAddress = input.currentAddress;
@@ -183,8 +300,7 @@ studentRouter.patch('/profile/contact', async (req, res, next) => {
     res.json({
       data: {
         ...profile,
-        phone: updated.phone ?? '',
-        alternateEmail: updated.alternateEmail ?? '',
+        avatarUrl: updated.avatarUrl ?? '',
         guardianContactName: updated.guardianContactName ?? '',
         guardianPhone: updated.guardianPhone ?? '',
         currentAddress: updated.currentAddress ?? '',
@@ -195,36 +311,249 @@ studentRouter.patch('/profile/contact', async (req, res, next) => {
   }
 });
 
-studentRouter.get('/attendance', async (_req, res, next) => {
+studentRouter.post('/profile/contact-request', async (req, res, next) => {
   try {
     const profile = studentProfileFrom(res);
-    const records = await AttendanceRecord.find({
+    const input = contactChangeRequestSchema.parse(req.body);
+
+    const created = await ProfileChangeRequest.create({
       studentId: profile.studentId,
-      semester: profile.semester,
-      deletedAt: null,
-    })
-      .sort({ courseCode: 1 })
+      requestedPhone: input.requestedPhone ?? '',
+      requestedAlternateEmail: (input.requestedAlternateEmail ?? '').toLowerCase(),
+      reason: input.reason,
+      status: 'pending',
+    });
+
+    res.status(201).json({
+      data: {
+        id: String(created._id),
+        requestedPhone: created.requestedPhone,
+        requestedAlternateEmail: created.requestedAlternateEmail,
+        reason: created.reason,
+        status: created.status,
+        reviewNote: created.reviewNote,
+        createdAt: created.createdAt,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+studentRouter.get('/gatepasses', async (_req, res, next) => {
+  try {
+    const profile = studentProfileFrom(res);
+    const items = await GatepassRequest.find({ studentId: profile.studentId, deletedAt: null })
+      .sort({ createdAt: -1 })
+      .limit(25)
       .lean();
 
-    const totalClasses = records.reduce((sum, item) => sum + item.totalClasses, 0);
-    const attendedClasses = records.reduce((sum, item) => sum + item.attendedClasses, 0);
+    res.json({
+      data: items.map((item) => ({
+        id: String(item._id),
+        passType: item.passType,
+        destination: item.destination,
+        reason: item.reason,
+        outDate: item.outDate,
+        returnDate: item.returnDate,
+        status: item.status,
+        remarks: item.remarks,
+        createdAt: item.createdAt,
+      })),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+studentRouter.post('/gatepasses', async (req, res, next) => {
+  try {
+    const profile = studentProfileFrom(res);
+    const input = gatepassCreateSchema.parse(req.body);
+    const outDate = new Date(input.outDate);
+    const returnDate = new Date(input.returnDate);
+
+    if (Number.isNaN(outDate.getTime()) || Number.isNaN(returnDate.getTime())) {
+      res.status(400).json({ error: 'Provide valid departure and return dates.' });
+      return;
+    }
+    if (returnDate < outDate) {
+      res.status(400).json({ error: 'Return date must be on or after the departure date.' });
+      return;
+    }
+
+    const created = await GatepassRequest.create({
+      studentId: profile.studentId,
+      passType: input.passType,
+      destination: input.destination,
+      reason: input.reason,
+      outDate,
+      returnDate,
+      status: 'pending',
+    });
+
+    res.status(201).json({
+      data: {
+        id: String(created._id),
+        passType: created.passType,
+        destination: created.destination,
+        reason: created.reason,
+        outDate: created.outDate,
+        returnDate: created.returnDate,
+        status: created.status,
+        remarks: created.remarks,
+        createdAt: created.createdAt,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+studentRouter.get('/complaints', async (_req, res, next) => {
+  try {
+    const profile = studentProfileFrom(res);
+    const items = await StudentComplaint.find({ studentId: profile.studentId, deletedAt: null })
+      .sort({ createdAt: -1 })
+      .limit(25)
+      .lean();
 
     res.json({
+      data: items.map((item) => ({
+        id: String(item._id),
+        category: item.category,
+        subject: item.subject,
+        description: item.description,
+        priority: item.priority,
+        status: item.status,
+        resolutionNote: item.resolutionNote,
+        createdAt: item.createdAt,
+      })),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+studentRouter.post('/complaints', async (req, res, next) => {
+  try {
+    const profile = studentProfileFrom(res);
+    const input = complaintCreateSchema.parse(req.body);
+
+    const created = await StudentComplaint.create({
+      studentId: profile.studentId,
+      category: input.category,
+      subject: input.subject,
+      description: input.description,
+      priority: input.priority,
+      status: 'open',
+    });
+
+    res.status(201).json({
       data: {
-        semester: profile.semester,
-        overallPercentage: roundPercent(attendedClasses, totalClasses),
-        totalClasses,
-        attendedClasses,
-        subjects: records.map((item) => ({
+        id: String(created._id),
+        category: created.category,
+        subject: created.subject,
+        description: created.description,
+        priority: created.priority,
+        status: created.status,
+        resolutionNote: created.resolutionNote,
+        createdAt: created.createdAt,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+studentRouter.get('/attendance', async (req, res, next) => {
+  try {
+    const profile = studentProfileFrom(res);
+    const scopeRaw = typeof req.query.scope === 'string' ? req.query.scope : 'semester';
+    const scope: 'semester' | 'month' | 'year' =
+      scopeRaw === 'month' || scopeRaw === 'year' ? scopeRaw : 'semester';
+    const requestedMonth = typeof req.query.month === 'string' ? req.query.month.trim() : '';
+
+    const queryFilter =
+      scope === 'year'
+        ? { studentId: profile.studentId, academicYear: profile.academicYear, deletedAt: null }
+        : { studentId: profile.studentId, semester: profile.semester, deletedAt: null };
+
+    const [records, holidays] = await Promise.all([
+      AttendanceRecord.find(queryFilter).sort({ semester: -1, courseCode: 1 }).lean(),
+      AcademicHoliday.find({ date: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) }, deletedAt: null })
+        .sort({ date: 1 })
+        .limit(10)
+        .lean(),
+    ]);
+
+    const monthMap = new Map<string, string>();
+    for (const rec of records) {
+      for (const m of rec.monthlyStats ?? []) {
+        if (!monthMap.has(m.month)) monthMap.set(m.month, m.label);
+      }
+    }
+    const availableMonths = [...monthMap.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([month, label]) => ({ month, label }));
+
+    const activeMonth = requestedMonth && monthMap.has(requestedMonth)
+      ? requestedMonth
+      : availableMonths[0]?.month ?? '';
+
+    const subjects = records.map((item) => {
+      if (scope === 'month' && activeMonth) {
+        const monthStat = (item.monthlyStats ?? []).find((m) => m.month === activeMonth);
+        const total = monthStat?.totalClasses ?? 0;
+        const attended = monthStat?.attendedClasses ?? 0;
+        return {
           id: String(item._id),
+          semester: item.semester,
           courseCode: item.courseCode,
           courseTitle: item.courseTitle,
-          totalClasses: item.totalClasses,
-          attendedClasses: item.attendedClasses,
-          percentage: roundPercent(item.attendedClasses, item.totalClasses),
+          totalClasses: total,
+          attendedClasses: attended,
+          percentage: roundPercent(attended, total),
           recentLogs: [...item.recentLogs]
             .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
             .slice(0, 5),
+        };
+      }
+
+      return {
+        id: String(item._id),
+        semester: item.semester,
+        courseCode: item.courseCode,
+        courseTitle: item.courseTitle,
+        totalClasses: item.totalClasses,
+        attendedClasses: item.attendedClasses,
+        percentage: roundPercent(item.attendedClasses, item.totalClasses),
+        recentLogs: [...item.recentLogs]
+          .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+          .slice(0, 5),
+      };
+    });
+
+    const totalClasses = subjects.reduce((sum, item) => sum + item.totalClasses, 0);
+    const attendedClasses = subjects.reduce((sum, item) => sum + item.attendedClasses, 0);
+
+    res.json({
+      data: {
+        scope,
+        activeMonth,
+        availableMonths,
+        semester: profile.semester,
+        academicYear: profile.academicYear,
+        overallPercentage: roundPercent(attendedClasses, totalClasses),
+        totalClasses,
+        attendedClasses,
+        subjects,
+        upcomingHolidays: holidays.map((h) => ({
+          id: String(h._id),
+          title: h.title,
+          date: h.date,
+          holidayType: h.holidayType,
+          description: h.description,
         })),
       },
     });
@@ -323,6 +652,7 @@ studentRouter.get('/courses', async (_req, res, next) => {
             dueDate: assignment.dueDate,
             maxMarks: assignment.maxMarks,
             resourceUrl: assignment.resourceUrl ?? '',
+            materials: assignment.materials ?? [],
             submission: {
               status: submission?.status ?? 'pending',
               submittedAt: submission?.submittedAt ?? null,
@@ -413,11 +743,79 @@ studentRouter.post('/assignments/:assignmentId/submit', async (req, res, next) =
   }
 });
 
-studentRouter.get('/results', async (_req, res, next) => {
+studentRouter.get('/results', async (req, res, next) => {
   try {
     const profile = studentProfileFrom(res);
-    const contractData = await fetchStudentExamContract(profile.studentId);
-    res.json({ data: contractData });
+    const semesterParam = typeof req.query.semester === 'string' ? req.query.semester.trim() : 'all';
+    const [contractData, examRequests] = await Promise.all([
+      fetchStudentExamContract(profile.studentId),
+      ExamServiceRequest.find({ studentId: profile.studentId, deletedAt: null }).sort({ createdAt: -1 }).limit(20).lean(),
+    ]);
+
+    const semestersAvailable = contractData.publishedResults.map((r) => r.semester).sort((a, b) => b - a);
+    const parsedSemester = semesterParam !== 'all' ? Number(semesterParam) : null;
+    const filteredResults = parsedSemester && Number.isInteger(parsedSemester)
+      ? contractData.publishedResults.filter((r) => r.semester === parsedSemester)
+      : contractData.publishedResults;
+
+    res.json({
+      data: {
+        ...contractData,
+        studentMeta: {
+          studentId: profile.studentId,
+          rollNumber: profile.rollNumber,
+          fullName: profile.fullName,
+          program: profile.program,
+          departmentName: profile.departmentName,
+          currentSemester: profile.semester,
+        },
+        semestersAvailable,
+        selectedSemester: parsedSemester ? String(parsedSemester) : 'all',
+        publishedResults: filteredResults,
+        examRequests: examRequests.map((item) => ({
+          id: String(item._id),
+          requestType: item.requestType,
+          semester: item.semester,
+          courseCode: item.courseCode,
+          subjects: item.subjects,
+          reason: item.reason,
+          status: item.status,
+          createdAt: item.createdAt,
+        })),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+studentRouter.post('/results/requests', async (req, res, next) => {
+  try {
+    const profile = studentProfileFrom(res);
+    const input = examServiceRequestSchema.parse(req.body);
+
+    const created = await ExamServiceRequest.create({
+      studentId: profile.studentId,
+      requestType: input.requestType,
+      semester: input.semester,
+      courseCode: input.courseCode ?? '',
+      subjects: input.subjects ?? [],
+      reason: input.reason,
+      status: 'submitted',
+    });
+
+    res.status(201).json({
+      data: {
+        id: String(created._id),
+        requestType: created.requestType,
+        semester: created.semester,
+        courseCode: created.courseCode,
+        subjects: created.subjects,
+        reason: created.reason,
+        status: created.status,
+        createdAt: created.createdAt,
+      },
+    });
   } catch (error) {
     next(error);
   }
@@ -428,6 +826,124 @@ studentRouter.get('/fees', async (_req, res, next) => {
     const profile = studentProfileFrom(res);
     const contractData = await fetchStudentFeeContract(profile.studentId);
     res.json({ data: contractData });
+  } catch (error) {
+    next(error);
+  }
+});
+
+studentRouter.get('/library', async (_req, res, next) => {
+  try {
+    const profile = studentProfileFrom(res);
+    const contractData = await fetchStudentLibraryContract(profile.studentId);
+    res.json({ data: contractData });
+  } catch (error) {
+    next(error);
+  }
+});
+
+studentRouter.post('/library/reissue/:issueId', async (req, res, next) => {
+  try {
+    const profile = studentProfileFrom(res);
+    const issueId = z.string().trim().min(2).max(60).parse(req.params.issueId);
+    const result = await requestStudentBookReissue(profile.studentId, issueId);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ data: result.book });
+  } catch (error) {
+    next(error);
+  }
+});
+
+studentRouter.get('/placement', async (_req, res, next) => {
+  try {
+    const profile = studentProfileFrom(res);
+    const [drives, applications] = await Promise.all([
+      PlacementDrive.find({ deletedAt: null }).sort({ deadline: 1 }).lean(),
+      PlacementApplication.find({ studentId: profile.studentId, deletedAt: null }).lean(),
+    ]);
+
+    const appByDriveId = new Map(applications.map((item) => [String(item.driveId), item]));
+
+    res.json({
+      data: {
+        drives: drives.map((drive) => {
+          const app = appByDriveId.get(String(drive._id));
+          return {
+            id: String(drive._id),
+            companyName: drive.companyName,
+            role: drive.role,
+            ctc: drive.ctc,
+            location: drive.location,
+            driveDate: drive.driveDate,
+            deadline: drive.deadline,
+            minCgpa: drive.minCgpa,
+            eligibleBranches: drive.eligibleBranches,
+            applyLink: drive.applyLink,
+            description: drive.description,
+            application: app
+              ? {
+                  id: String(app._id),
+                  status: app.status,
+                  resumeUrl: app.resumeUrl,
+                  skills: app.skills,
+                  coverNote: app.coverNote,
+                  appliedAt: app.appliedAt,
+                }
+              : null,
+          };
+        }),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+studentRouter.post('/placement/:driveId/apply', async (req, res, next) => {
+  try {
+    const profile = studentProfileFrom(res);
+    const driveId = objectIdSchema.parse(req.params.driveId);
+    const input = placementApplySchema.parse(req.body);
+
+    const drive = await PlacementDrive.findOne({ _id: driveId, deletedAt: null }).lean();
+    if (!drive) {
+      res.status(404).json({ error: 'Placement drive not found.' });
+      return;
+    }
+
+    if (new Date() > new Date(drive.deadline)) {
+      res.status(409).json({ error: 'Application deadline for this placement drive has passed.' });
+      return;
+    }
+
+    const saved = await PlacementApplication.findOneAndUpdate(
+      { driveId: drive._id, studentId: profile.studentId },
+      {
+        $set: {
+          resumeUrl: input.resumeUrl,
+          skills: input.skills,
+          coverNote: input.coverNote ?? '',
+          status: 'applied',
+          appliedAt: new Date(),
+          deletedAt: null,
+        },
+      },
+      { new: true, upsert: true, runValidators: true },
+    ).lean();
+
+    res.status(201).json({
+      data: {
+        id: String(saved._id),
+        driveId: String(drive._id),
+        status: saved.status,
+        resumeUrl: saved.resumeUrl,
+        skills: saved.skills,
+        coverNote: saved.coverNote,
+        appliedAt: saved.appliedAt,
+      },
+    });
   } catch (error) {
     next(error);
   }
