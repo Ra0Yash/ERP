@@ -11,6 +11,14 @@
 ## Project safeguards
 
 - Respect module ownership and use pull requests into `main`; do not push feature work directly to `main`.
+- Keep review work visible continuously: commit and push each meaningful, reviewable work chunk promptly, and keep the feature PR current so Claude and teammates can review before the whole task/session is finished. Do not wait until session end to publish accumulated work.
+- Session work must be saved and synced: before ending a task/session, make sure all agent-authored changes are committed in small logical commit(s) on the authorized module/feature branch and pushed to the remote. If the current branch is `main`, create/use the correct feature branch and open/update a PR; never push feature commits directly to `main`.
+- Before each sync, inspect the branch and remote state and bring the working branch up to date without force-pushing. Stage only files changed for the current task; preserve unrelated user or team changes. After syncing, verify the remote head and report the branch, commit hash(es), and PR link. If Git or the remote is unavailable, explain the blocker and do not claim the work is synced.
 - Do not install dependencies or change app/database configuration without approval.
+- Dependency compatibility and team consistency:
+  - Treat Windows 10 as a supported development platform. Before proposing a dependency or version change, verify it supports Windows 10 and the project's selected Node.js runtime, including any native binaries or install scripts. If compatibility cannot be verified, do not add it; ask first.
+  - Keep one authoritative `package-lock.json` at the repository root. Team members use the same approved lockfile; do not create per-module lockfiles or install/update dependency trees independently.
+  - If a dependency is used by multiple workspaces, keep its declared version compatible and consistent across them, and resolve one shared version in the root lockfile where possible. Check the resolved tree with `npm ls` before proposing the change.
+  - Any dependency/version change still requires user approval, then must be committed with the root manifest and lockfile together on the owning branch.
 - Keep changes small; do not make unapproved destructive changes, refactors, renames, or deletions.
 - Enforce authorization in backend code when implementing features. Use synthetic data and never commit credentials or real student data.

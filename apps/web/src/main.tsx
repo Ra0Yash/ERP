@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState, type FormEvent } from 'react';
 import ReactDOM from 'react-dom/client';
 import AdminPortal from '../../../modules/shivank-admin/frontend/src/AdminPortal';
-import StudentPortal from '../../../modules/dev-student/frontend/src/StudentPortal';
+import App from './App';
 import './styles.css';
 
 type PortalActor = {
@@ -19,6 +19,10 @@ function isStudentPath(pathname: string): boolean {
 
 function isAdminPath(pathname: string): boolean {
   return pathname === '/admin' || pathname.startsWith('/admin/');
+}
+
+function isLibraryPath(pathname: string): boolean {
+  return pathname === '/library' || pathname.startsWith('/library/');
 }
 
 function isStudentOnly(actor: PortalActor): boolean {
@@ -171,8 +175,8 @@ function PortalRouter() {
     setPathname(nextPath);
   }, []);
 
-  if (isStudentPath(pathname)) return <StudentPortal />;
   if (isAdminPath(pathname)) return <AdminPortal />;
+  if (isStudentPath(pathname) || isLibraryPath(pathname) || window.location.hash) return <App />;
   return <RootGateway onRoute={navigate} />;
 }
 

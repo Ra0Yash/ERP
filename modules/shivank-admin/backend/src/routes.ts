@@ -3,11 +3,12 @@ import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { actorFrom, csrfMatches, deleteUserSessions, requireAnyRole, requireAuthenticated, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
+import { actorFrom, deleteUserSessions, requireAnyRole, requireAuthenticated, type Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { AdminSetting } from '../../database/models/AdminSetting.js';
 import { AuditLog } from '../../database/models/AuditLog.js';
 import { Department } from '../../database/models/Department.js';
 import { USER_ROLES, User, type UserRole } from '../../database/models/User.js';
+import { adminRequestHasValidCsrf, canManageTarget as canManageAssignments, studentIdAllowedForRole } from './securityPolicy.js';
 
 export const adminRouter = Router();
 const adminRoles = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD'];
@@ -35,7 +36,7 @@ const delegationSchema = z.object({ delegationRules: z.array(roleRuleSchema) });
 
 adminRouter.use(requireAuthenticated);
 adminRouter.use((req, res, next) => {
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !csrfMatches(req.session.csrfToken, req.header('X-CSRF-Token'))) {
+  if (!adminRequestHasValidCsrf(req.method, req.session.csrfToken, req.header('X-CSRF-Token'))) {
     res.status(403).json({ error: 'Security token expired. Refresh and try again.' }); return;
   }
   next();
@@ -54,16 +55,8 @@ function visibleUserQuery(actor: Actor): Record<string, unknown> {
   return { _id: null };
 }
 async function canManageTarget(actor: Actor, targetAssignments: Array<{ role: string; departmentId?: unknown; classId?: string | null }>) {
-  if (!targetAssignments.length) return false;
   const rules = await delegationRules();
-  const delegated = targetAssignments.every((target) => actor.assignments.some((assignment) => rules[assignment.role]?.includes(target.role)));
-  if (!delegated) return false;
-  if (inRole(actor, 'IT_CELL_ADMIN')) return targetAssignments.every((entry) => entry.role !== 'IT_CELL_ADMIN');
-  if (inRole(actor, 'PRINCIPAL')) return targetAssignments.every((entry) => !['IT_CELL_ADMIN', 'PRINCIPAL'].includes(entry.role));
-  const scopes = departmentScopes(actor);
-  if (scopes.length) return targetAssignments.length > 0 && targetAssignments.every((entry) => scopes.includes(String(entry.departmentId ?? '')) && !['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN'].includes(entry.role));
-  const classes = actor.assignments.filter((entry) => entry.role === 'CLASS_MENTOR' && entry.classId).map((entry) => entry.classId);
-  return targetAssignments.length > 0 && targetAssignments.every((entry) => entry.role === 'STUDENT' && !!entry.classId && classes.includes(entry.classId));
+  return canManageAssignments(actor, targetAssignments.map((entry) => ({ ...entry, departmentId: entry.departmentId ? String(entry.departmentId) : undefined })), rules);
 }
 async function delegationRules(): Promise<Record<string, string[]>> {
   const saved = await AdminSetting.findOne({ key: 'role-delegation' }).lean();
@@ -107,19 +100,22 @@ adminRouter.get('/dashboard', requireAnyRole(...adminRoles), async (_req, res, n
     const collegeWide = inRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL');
     const scopes = departmentScopes(actor);
     const facultyFilter: Record<string, unknown> = { 'assignments.role': 'FACULTY', status: 'active', deletedAt: null };
+    const studentFilter: Record<string, unknown> = { 'assignments.role': 'STUDENT', status: 'active', deletedAt: null };
     const departmentFilter: Record<string, unknown> = { status: 'active', deletedAt: null };
     if (!collegeWide) {
       facultyFilter.assignments = { $elemMatch: { role: 'FACULTY', departmentId: { $in: scopes } } };
+      studentFilter.assignments = { $elemMatch: { role: 'STUDENT', departmentId: { $in: scopes } } };
       departmentFilter._id = { $in: scopes };
     }
-    const [faculty, departments, recentActivity] = await Promise.all([
+    const [students, faculty, departments, recentActivity] = await Promise.all([
+      User.countDocuments(studentFilter),
       User.countDocuments(facultyFilter),
       Department.countDocuments(departmentFilter),
       AuditLog.find(collegeWide ? {} : { actorId: actor.id }).sort({ createdAt: -1 }).limit(8).lean(),
     ]);
     const unavailable = 'The owning portal has not connected its data API yet.';
     res.json({ data: {
-      students: { value: null, note: 'Student totals will be read from the Student Portal; no student service is connected.' },
+      students: { value: students, note: 'Active student accounts; this is not the official enrollment total.' },
       faculty: { value: faculty, note: 'Active faculty accounts' },
       departments: { value: departments, note: 'Active departments' },
       courses: { value: null, note: 'Academic course catalog is not connected.' },
@@ -215,7 +211,7 @@ adminRouter.get('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (
 adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
   try {
     const input = userSchema.parse(req.body); const actor = actorFrom(res);
-    if (input.studentId && input.role !== 'STUDENT') { res.status(400).json({ error: 'Student ID may only be set on a student account.' }); return; }
+    if (!studentIdAllowedForRole(input.role, input.studentId)) { res.status(400).json({ error: 'Student ID may only be set on a student account.' }); return; }
     if (input.role === 'STUDENT' && (!input.studentId || !input.classId)) { res.status(400).json({ error: 'Student ID and assigned class are required. The Student Portal remains the owner of the student profile.' }); return; }
     if (input.role === 'CLASS_MENTOR' && !input.classId) { res.status(400).json({ error: 'An assigned class is required for a Class Mentor account.' }); return; }
     if (input.role === 'PARENT') { res.status(503).json({ error: 'Parent account creation is waiting for verified guardian-student link integration.' }); return; }
