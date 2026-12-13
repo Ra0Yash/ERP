@@ -2,7 +2,7 @@
 
 **Path:** `modules/shivank-admin`  
 **Owner:** Shivank  
-**Status:** Admin core and independent-review fixes were merged through PR #1 on 2026-12-13. Follow-up dashboard/bootstrap/policy-test work is in draft PR #6 from `shivank`.
+**Status:** Admin core and independent-review fixes were merged through PR #1; dashboard/bootstrap/policy-test follow-up was merged through PR #6 on 2026-12-13. The current `main` integration also includes the Student Portal update from PR #7.
 
 ## Implemented
 
@@ -30,4 +30,4 @@
 - Local MongoDB/API startup, bootstrap duplicate protection, health, login, dashboard, web loading/proxy, and the Department partial unique index were verified on 2026-12-13. Pure authorization policy tests pass; full mutation/HTTP authorization flows remain unverified.
 - Current installed versions: connect-mongo 5.1.0, Mongoose 8.24.13, with MongoDB driver 6.22.0 (via connect-mongo) and 6.20.0 (via Mongoose). Security upgrade requires user approval because connect-mongo 6 / Mongoose 9 are major-version changes.
 - Built-in policy tests run with Node and add no package dependency. Database-backed HTTP authorization checks remain unverified. MongoDB 6.0.29 was available locally on 2026-12-13; the one-time bootstrap account was subsequently deleted at the user's request.
-- Work is maintained on the Git `shivank` branch. PR #1 was merged on 2026-12-13; follow-up work needs a new PR after branch push access is restored. Never push feature work directly to `main`.
+- Work is maintained on the Git `shivank` branch. PRs #1 and #6 are merged; never push feature work directly to `main`.

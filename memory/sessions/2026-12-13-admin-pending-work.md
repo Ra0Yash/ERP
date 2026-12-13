@@ -19,4 +19,4 @@
 - Gate-pass and notification provider/workflow integrations also need approved owners/contracts.
 - Dependency advisory remediation remains approval-gated. The built-in test runner is approved and covers pure policies; database-backed HTTP checks still need a permitted test-data approach.
 - Worktree: `C:\Users\Lenovo\.codex\worktrees\shivank\ERP`, branch `shivank`; do not alter the separate Saurabh branch/worktree.
-- Follow-up PR #1 was verified merged. Local branch `shivank` was merged with `origin/main` through `2286a6f`, and pushed successfully at `f5bc2a8`. Draft PR [#6](https://github.com/shivanklabs/ERP/pull/6) is open to `main`.
+- Admin core PR #1 and follow-up PR #6 are merged. PR #7 later merged the Student Portal update and its `dev`/`main` routing conflict fix; see `memory/sessions/2026-12-14-admin-context-handoff.md` for the current cross-tool context.
