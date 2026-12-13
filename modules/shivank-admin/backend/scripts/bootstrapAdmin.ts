@@ -1,7 +1,9 @@
-import 'dotenv/config';
+import { loadEnvFile } from 'node:process';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { User } from '../../database/models/User.js';
+
+loadEnvFile();
 
 const loginId = process.env.BOOTSTRAP_ADMIN_LOGIN?.trim().toUpperCase();
 const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
