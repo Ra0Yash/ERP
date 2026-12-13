@@ -13,5 +13,5 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "../../modules/shivank-admin/backend/**/*.ts", "../../modules/shivank-admin/database/**/*.ts", "../../shared/auth/backend/**/*.ts"]
+  "include": ["src/**/*.ts", "../../modules/shivank-admin/backend/**/*.ts", "../../modules/shivank-admin/database/**/*.ts", "../../modules/dev-student/backend/**/*.ts", "../../modules/dev-student/database/**/*.ts", "../../shared/auth/backend/**/*.ts"]
 }

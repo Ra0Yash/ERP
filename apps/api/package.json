@@ -7,7 +7,8 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/apps/api/src/server.js",
-    "bootstrap-admin": "tsx ../../modules/shivank-admin/backend/scripts/bootstrapAdmin.ts"
+    "bootstrap-admin": "tsx ../../modules/shivank-admin/backend/scripts/bootstrapAdmin.ts",
+    "seed:student": "tsx ../../modules/dev-student/backend/scripts/seed-dev-student.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
