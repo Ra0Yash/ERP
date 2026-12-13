@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "workspaces": ["apps/web", "apps/api", "modules/shivank-admin", "modules/dev-student", "shared/auth"],
+  "workspaces": ["apps/web", "apps/api", "modules/shivank-admin", "modules/dev-student", "modules/saurabh-library", "shared/auth"],
   "scripts": {
     "dev:web": "npm run dev --workspace college-erp-web",
     "dev:api": "npm run dev --workspace college-erp-api",

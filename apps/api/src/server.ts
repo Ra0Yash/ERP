@@ -10,6 +10,7 @@ import mongoose from 'mongoose';
 import { authRouter } from './routes/auth.js';
 import { adminRouter } from '../../../modules/shivank-admin/backend/src/routes.js';
 import { studentRouter } from '../../../modules/dev-student/backend/src/routes.js';
+import { libraryRouter } from '../../../modules/saurabh-library/backend/src/routes.js';
 
 const port = Number(process.env.PORT ?? 3000);
 const mongoUri = process.env.MONGODB_URI;
@@ -22,7 +23,7 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', process.env.NODE_ENV === 'production' ? 1 : false);
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-app.use(cors({ origin: webOrigin, credentials: true, methods: ['GET', 'POST', 'PUT', 'PATCH', 'OPTIONS'], allowedHeaders: ['Content-Type', 'X-CSRF-Token'] }));
+app.use(cors({ origin: webOrigin, credentials: true, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'X-CSRF-Token'] }));
 app.use(express.json({ limit: '32kb' }));
 app.use(session({
   name: 'college_erp.sid',
@@ -37,6 +38,7 @@ app.get('/api/health', (_req, res) => res.json({ data: { status: 'ok' } }));
 app.use('/api/auth', authRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/student', studentRouter);
+app.use('/api/library', libraryRouter);
 app.use((_req, res) => res.status(404).json({ error: 'Route not found.' }));
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (error instanceof mongoose.Error.ValidationError) { res.status(400).json({ error: 'The submitted data is invalid.' }); return; }

@@ -9,9 +9,10 @@ Build a secure College ERP as one integrated modular monolith for students, facu
 - Stack selected and Admin Portal foundation implemented locally: React + TypeScript + Vite; Node.js + TypeScript + Express; MongoDB + Mongoose; npm workspaces.
 - `F:\ERP` is a Git checkout connected to `https://github.com/shivanklabs/ERP.git`; inspect the active branch and worktree before Git operations. Admin changes belong on `shivank`; do not push feature changes to `main`.
 - Admin implementation includes the common admin shell and auth flow, account/role management, department CRUD and HOD assignment, dashboard, audit logs, settings, models, API registration, and bootstrap script. See `memory/modules/shivank-admin.md` for details and integration gaps.
+- Library implementation (`modules/saurabh-library`) includes department-scoped Faculty Librarian appointment (Dean/Principal/IT Cell Admin), department book CRUD, cross-department catalog & borrow/waitlist requests, direct issue/return/renew/lost circulation, ₹5/day overdue fine calculation (with department grace days & holiday exclusions), offline fine settlement, targeted department/class/course online resources (`OnlineResource`, `ClassCourseMapping`, `ResourceBookmark`, view analytics), CSV bulk book/mapping import & defaulters export, No-Dues clearance checks, configurable `LibraryPolicy`, In-App alerts (`LibraryAlert` with honest `provider_not_configured` outbox status for SMS/WhatsApp per project rules), and Library Portal UI wired at `/api/library` and `apps/web/src/App.tsx`. See `memory/modules/saurabh-library.md` for details.
 - Finance/academics/attendance/exam/student profile workflows remain dependent on their owning module APIs. Do not infer those features from UI placeholders.
-- Local production build passes. Runtime needs MongoDB and local environment configuration; neither was available at the last check.
-- Repository `https://github.com/shivanklabs/ERP.git` is verified private; default branch is `main` and the connected account has admin/push access. The repo was empty with no branches. Initial bootstrap README commit: `e92a7db732aa7c75cd7bc8f147dcb7ceca448a82`.
+- Admin API and web startup were checked against local MongoDB on 2026-12-13. The current isolated Admin worktree lacks installed workspace dependencies, so its latest production build could not run; do not install without approval.
+- Repository `https://github.com/shivanklabs/ERP.git` is public with default branch `main`; the connected GitHub account reports push access. Initial bootstrap README commit: `e92a7db732aa7c75cd7bc8f147dcb7ceca448a82`.
 - Admin core PR [#1](https://github.com/shivanklabs/ERP/pull/1) was verified merged on 2026-12-13. Subsequent Admin commits must be published to `shivank` and reviewed in a new PR.
 - GitHub branches created: `main`, `shivank`, `nistha`, `dev`, `saurabh`, and `yash`. The four member branches were created from the scaffold head so all team folders are present. All currently report `protected: false`.
 - The local `F:\ERP` folder has Git metadata. Keep module work on its owning branch and preserve concurrent member work.
@@ -67,8 +68,15 @@ See `docs/ARCHITECTURE_PLAN.md` and `memory/shared/decisions.md`. Accepted stack
 - Added npm workspace structure, shared session auth, Admin API/models/bootstrap script, and integrated Admin UI.
 - Added server-side user search/pagination and safe department status filtering; added persistent HOD assignment tied to an active HOD account and audit event.
 - `npm.cmd run build` passed for both the web production bundle and API TypeScript compilation.
-- MongoDB is not installed/on PATH and `MONGODB_URI` is not set, so database-backed flows and browser end-to-end checks are not verified yet. No tests script exists in root package scripts.
+- At initial implementation time, MongoDB was unavailable and end-to-end checks were not verified. A local MongoDB run was completed later; see the newest Admin checkpoint. Authorization test script was added later using Node's built-in runner.
 - npm install previously reported 3 critical advisories; npm audit endpoint was unreachable. No dependency upgrades were applied.
 - Local branch/worktree and remote state have since been initialized and verified; see the current session checkpoint for the active branch and sync status.
 
-- 2026-12-13 independent review: Admin CSRF, delegation/scope checks, shared temporary-password gate, session invalidation, rate limits, validation and no-store fixes are implemented; docs/checkpoint updated. Build passes. Dependency and authorization-test-framework changes remain pending user approval.
+### 2026-12-13 — Saurabh Library Portal implementation
+
+- Implemented `modules/saurabh-library` (`DepartmentLibrarian`, `LibraryBook`, `BookIssue`, `BookRequest` models; Zod validators, service, controllers, and `/api/library` router; React `LibraryPortal` and `LibrarianDeskViews`).
+- Enforced server-side authentication, temporary-password gate, CSRF checks, Dean/Admin librarian appointment scope, department-only Faculty Librarian control, cross-department borrowing, atomic copy counts, soft deletes, and ₹5/day overdue fine calculation with offline settlement.
+- Wired `modules/saurabh-library` into root `package.json`, `apps/api/tsconfig.json`, `apps/web/tsconfig.json`, `apps/api/src/server.ts`, and `apps/web/src/App.tsx` + `apps/web/src/main.tsx`.
+- `npm.cmd run build` passed for both `college-erp-web` and `college-erp-api` at implementation time; Library-specific database flows remain unverified.
+
+- 2026-12-13 independent review: Admin CSRF, delegation/scope checks, shared temporary-password gate, session invalidation, rate limits, validation and no-store fixes are implemented; docs/checkpoint updated. The built-in Admin policy tests were later added; dependency upgrades remain approval-gated.
