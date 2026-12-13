@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   formatCurrencyInr,
+  formatDateTime,
   formatShortDate,
   studentRequest,
   type FeesResponse,
+  type LibraryBookItem,
   type LibraryResponse,
   type PlacementDriveItem,
   type PlacementResponse,
@@ -11,12 +13,35 @@ import {
 } from '../api';
 import { FeeDonutChart } from './Charts';
 
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function downloadHtmlFile(filename: string, html: string) {
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function ResultsView({
   csrf,
+  query,
   onSuccess,
   onAuthError,
 }: {
   csrf: string;
+  query: string;
   onSuccess: (msg: string) => void;
   onAuthError: (err: unknown) => void;
 }) {
@@ -85,6 +110,26 @@ export function ResultsView({
   if (loading) return <div className="panel">Loading examination records, internal marks, and forms…</div>;
   if (error && !data) return <div className="notice-banner warn">{error}</div>;
 
+  const q = query.trim().toLowerCase();
+  const filteredResults = (data?.publishedResults ?? []).map((sem) => ({
+    ...sem,
+    subjects: sem.subjects.filter(
+      (s) => !q || s.courseCode.toLowerCase().includes(q) || s.courseTitle.toLowerCase().includes(q) || s.grade.toLowerCase().includes(q),
+    ),
+  })).filter((sem) => !q || sem.subjects.length > 0);
+
+  const filteredInternal = (data?.internalMarks ?? []).filter(
+    (m) => !q || m.courseCode.toLowerCase().includes(q) || m.courseTitle.toLowerCase().includes(q),
+  );
+
+  const filteredRequests = (data?.examRequests ?? []).filter(
+    (r) =>
+      !q ||
+      r.requestType.toLowerCase().includes(q) ||
+      r.courseCode.toLowerCase().includes(q) ||
+      r.subjects.join(',').toLowerCase().includes(q),
+  );
+
   return (
     <div className="view-grid">
       <div className="page-heading">
@@ -128,51 +173,55 @@ export function ResultsView({
         <div className="notice-banner warn">No examination records have been published for your student ID yet.</div>
       ) : (
         <>
-          {data.publishedResults.map((sem) => (
-            <section key={sem.semester} className="panel table-panel">
-              <div className="panel-heading">
-                <div>
-                  <div className="panel-title">Semester {sem.semester} Statement of Marks ({sem.academicYear})</div>
-                  <div className="panel-caption">{data.collegeLabel} · Published {formatShortDate(sem.publishedAt)}</div>
+          {filteredResults.length === 0 ? (
+            <div className="panel empty-state">No exam result subjects match your search.</div>
+          ) : (
+            filteredResults.map((sem) => (
+              <section key={sem.semester} className="panel table-panel">
+                <div className="panel-heading">
+                  <div>
+                    <div className="panel-title">Semester {sem.semester} Statement of Marks ({sem.academicYear})</div>
+                    <div className="panel-caption">{data.collegeLabel} · Published {formatShortDate(sem.publishedAt)}</div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <span className="course-code-badge">SGPA: {sem.sgpa}</span>
+                    <span className="course-code-badge">CGPA: {sem.cgpa}</span>
+                    <span className="status-pill">{sem.resultStatus}</span>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span className="course-code-badge">SGPA: {sem.sgpa}</span>
-                  <span className="course-code-badge">CGPA: {sem.cgpa}</span>
-                  <span className="status-pill">{sem.resultStatus}</span>
-                </div>
-              </div>
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Code</th>
-                      <th>Subject</th>
-                      <th>Credits</th>
-                      <th>Internal</th>
-                      <th>External</th>
-                      <th>Total</th>
-                      <th>Grade</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sem.subjects.map((subj) => (
-                      <tr key={subj.courseCode}>
-                        <td className="primary-text">{subj.courseCode}</td>
-                        <td>{subj.courseTitle}</td>
-                        <td>{subj.credits}</td>
-                        <td>{subj.internalMarks}</td>
-                        <td>{subj.externalMarks}</td>
-                        <td><strong>{subj.totalMarks}</strong> / {subj.maxMarks}</td>
-                        <td><strong>{subj.grade}</strong> ({subj.gradePoints})</td>
-                        <td><span className="status-pill">{subj.status}</span></td>
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Code</th>
+                        <th>Subject</th>
+                        <th>Credits</th>
+                        <th>Internal</th>
+                        <th>External</th>
+                        <th>Total</th>
+                        <th>Grade</th>
+                        <th>Status</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          ))}
+                    </thead>
+                    <tbody>
+                      {sem.subjects.map((subj) => (
+                        <tr key={subj.courseCode}>
+                          <td className="primary-text">{subj.courseCode}</td>
+                          <td>{subj.courseTitle}</td>
+                          <td>{subj.credits}</td>
+                          <td>{subj.internalMarks}</td>
+                          <td>{subj.externalMarks}</td>
+                          <td><strong>{subj.totalMarks}</strong> / {subj.maxMarks}</td>
+                          <td><strong>{subj.grade}</strong> ({subj.gradePoints})</td>
+                          <td><span className="status-pill">{subj.status}</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            ))
+          )}
 
           <section className="panel table-panel">
             <div className="panel-heading">
@@ -181,8 +230,8 @@ export function ResultsView({
                 <div className="panel-caption">Breakdown of unit tests, assignments, and attendance component marks</div>
               </div>
             </div>
-            {data.internalMarks.length === 0 ? (
-              <div className="empty-state">Internal marks breakdown not published yet.</div>
+            {filteredInternal.length === 0 ? (
+              <div className="empty-state">No internal marks match your filter.</div>
             ) : (
               <div className="table-wrap">
                 <table className="data-table">
@@ -197,7 +246,7 @@ export function ResultsView({
                     </tr>
                   </thead>
                   <tbody>
-                    {data.internalMarks.map((m) => (
+                    {filteredInternal.map((m) => (
                       <tr key={m.courseCode}>
                         <td><div className="primary-text">{m.courseCode} — {m.courseTitle}</div></td>
                         <td>{m.test1Marks} / 15</td>
@@ -277,8 +326,8 @@ export function ResultsView({
               <div className="panel-caption">Track revaluation, rechecking &amp; exam form submissions</div>
             </div>
           </div>
-          {(data?.examRequests ?? []).length === 0 ? (
-            <div className="empty-state">No examination forms submitted yet.</div>
+          {filteredRequests.length === 0 ? (
+            <div className="empty-state">No examination forms match your filter.</div>
           ) : (
             <div className="table-wrap">
               <table className="data-table">
@@ -291,7 +340,7 @@ export function ResultsView({
                   </tr>
                 </thead>
                 <tbody>
-                  {data?.examRequests.map((reqItem) => (
+                  {filteredRequests.map((reqItem) => (
                     <tr key={reqItem.id}>
                       <td className="primary-text">{reqItem.requestType.replace('_', ' ').toUpperCase()}</td>
                       <td>Sem {reqItem.semester} · {reqItem.courseCode || reqItem.subjects.join(', ') || 'All'}</td>
@@ -309,7 +358,21 @@ export function ResultsView({
   );
 }
 
-export function FeesView({ csrf, onAuthError }: { csrf: string; onAuthError: (err: unknown) => void }) {
+export function FeesView({
+  csrf,
+  query,
+  studentName,
+  studentId,
+  onSuccess,
+  onAuthError,
+}: {
+  csrf: string;
+  query: string;
+  studentName: string;
+  studentId: string;
+  onSuccess: (msg: string) => void;
+  onAuthError: (err: unknown) => void;
+}) {
   const [data, setData] = useState<FeesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -334,8 +397,76 @@ export function FeesView({ csrf, onAuthError }: { csrf: string; onAuthError: (er
     };
   }, [csrf, onAuthError]);
 
+  function handleDownloadReceipt(rcpt: FeesResponse['receipts'][number]) {
+    const linkedInvoice = data?.invoices.find((inv) => inv.invoiceNo === rcpt.invoiceNo);
+    const issuedDateTime = formatDateTime(rcpt.issuedAt);
+    const downloadedAt = formatDateTime(new Date().toISOString());
+
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Fee Receipt - ${escapeHtml(rcpt.receiptNo)}</title>
+<style>
+  body { font-family: 'Segoe UI', Arial, sans-serif; color: #152238; margin: 32px; background: #f8fafc; }
+  .sheet { max-width: 720px; margin: 0 auto; background: #fff; border: 1px solid #dbe3ee; border-radius: 12px; padding: 28px; }
+  .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #178f73; padding-bottom: 14px; margin-bottom: 18px; }
+  h1 { margin: 0; font-size: 20px; color: #10233f; }
+  .sub { font-size: 12px; color: #64748b; margin-top: 4px; }
+  .badge { background: #eaf7f1; color: #178f73; font-weight: 700; padding: 5px 10px; border-radius: 99px; font-size: 11px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 14px; }
+  th, td { text-align: left; padding: 10px 12px; border: 1px solid #e2e8f0; font-size: 13px; }
+  th { background: #f1f5f9; color: #475569; width: 34%; }
+  .total { font-size: 16px; font-weight: 800; color: #178f73; }
+  .foot { margin-top: 22px; font-size: 11px; color: #64748b; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="header">
+      <div>
+        <h1>CampusOS Institute of Technology</h1>
+        <div class="sub">Accounts &amp; Finance Cell — Official Fee Payment Receipt</div>
+      </div>
+      <span class="badge">PAID RECEIPT</span>
+    </div>
+    <table>
+      <tr><th>Receipt Number</th><td><strong>${escapeHtml(rcpt.receiptNo)}</strong></td></tr>
+      <tr><th>Invoice Number</th><td>${escapeHtml(rcpt.invoiceNo)}${linkedInvoice ? ` (Semester ${linkedInvoice.semester} — ${escapeHtml(linkedInvoice.title)})` : ''}</td></tr>
+      <tr><th>Student Name</th><td>${escapeHtml(studentName)}</td></tr>
+      <tr><th>Student ID</th><td>${escapeHtml(studentId)}</td></tr>
+      <tr><th>Payment Date &amp; Time</th><td>${escapeHtml(issuedDateTime)}</td></tr>
+      <tr><th>Payment Mode</th><td>${escapeHtml(rcpt.mode)}</td></tr>
+      <tr><th>Amount Paid</th><td class="total">${escapeHtml(formatCurrencyInr(rcpt.amount))} (${escapeHtml(data?.currency ?? 'INR')})</td></tr>
+      <tr><th>Remarks</th><td>${escapeHtml(rcpt.remarks || 'Fee payment acknowledged')}</td></tr>
+    </table>
+    <div class="foot">
+      <span>Generated via CampusOS Student Portal (yash-finance contract)</span>
+      <span>Downloaded: ${escapeHtml(downloadedAt)}</span>
+    </div>
+  </div>
+</body>
+</html>`;
+
+    downloadHtmlFile(`Fee-Receipt-${rcpt.receiptNo}.html`, html);
+    onSuccess(`Downloaded receipt ${rcpt.receiptNo}.`);
+  }
+
   if (loading) return <div className="panel">Loading fee chart and ledger…</div>;
   if (error) return <div className="notice-banner warn">{error}</div>;
+
+  const q = query.trim().toLowerCase();
+  const filteredInvoices = (data?.invoices ?? []).filter(
+    (inv) => !q || inv.invoiceNo.toLowerCase().includes(q) || inv.title.toLowerCase().includes(q) || inv.status.toLowerCase().includes(q),
+  );
+  const filteredReceipts = (data?.receipts ?? []).filter(
+    (rcpt) =>
+      !q ||
+      rcpt.receiptNo.toLowerCase().includes(q) ||
+      rcpt.invoiceNo.toLowerCase().includes(q) ||
+      rcpt.mode.toLowerCase().includes(q) ||
+      rcpt.remarks.toLowerCase().includes(q),
+  );
 
   return (
     <div className="view-grid">
@@ -397,47 +528,51 @@ export function FeesView({ csrf, onAuthError }: { csrf: string; onAuthError: (er
                 <div className="panel-caption">Statement synced from yash-finance contract</div>
               </div>
             </div>
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Invoice No</th>
-                    <th>Description</th>
-                    <th>Semester</th>
-                    <th>Due Date</th>
-                    <th>Billed</th>
-                    <th>Submitted</th>
-                    <th>Due</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.invoices.map((inv) => (
-                    <tr key={inv.invoiceNo}>
-                      <td className="primary-text">{inv.invoiceNo}</td>
-                      <td>{inv.title}</td>
-                      <td>Sem {inv.semester}</td>
-                      <td>{formatShortDate(inv.dueDate)}</td>
-                      <td>{formatCurrencyInr(inv.amount)}</td>
-                      <td>{formatCurrencyInr(inv.paidAmount)}</td>
-                      <td><strong>{formatCurrencyInr(inv.balanceAmount)}</strong></td>
-                      <td><span className={`status-pill ${inv.status === 'DUE' ? 'pending' : ''}`}>{inv.status}</span></td>
+            {filteredInvoices.length === 0 ? (
+              <div className="empty-state">No invoices match your filter.</div>
+            ) : (
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Invoice No</th>
+                      <th>Description</th>
+                      <th>Semester</th>
+                      <th>Due Date</th>
+                      <th>Billed</th>
+                      <th>Submitted</th>
+                      <th>Due</th>
+                      <th>Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {filteredInvoices.map((inv) => (
+                      <tr key={inv.invoiceNo}>
+                        <td className="primary-text">{inv.invoiceNo}</td>
+                        <td>{inv.title}</td>
+                        <td>Sem {inv.semester}</td>
+                        <td>{formatShortDate(inv.dueDate)}</td>
+                        <td>{formatCurrencyInr(inv.amount)}</td>
+                        <td>{formatCurrencyInr(inv.paidAmount)}</td>
+                        <td><strong>{formatCurrencyInr(inv.balanceAmount)}</strong></td>
+                        <td><span className={`status-pill ${inv.status === 'DUE' ? 'pending' : ''}`}>{inv.status}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
 
           <section className="panel table-panel">
             <div className="panel-heading">
               <div>
                 <div className="panel-title">Issued Receipts</div>
-                <div className="panel-caption">Historical payment acknowledgements</div>
+                <div className="panel-caption">Includes payment date, time, payment mode, and downloadable receipt</div>
               </div>
             </div>
-            {data.receipts.length === 0 ? (
-              <div className="empty-state">No fee receipts recorded yet.</div>
+            {filteredReceipts.length === 0 ? (
+              <div className="empty-state">No fee receipts match your filter.</div>
             ) : (
               <div className="table-wrap">
                 <table className="data-table">
@@ -445,21 +580,27 @@ export function FeesView({ csrf, onAuthError }: { csrf: string; onAuthError: (er
                     <tr>
                       <th>Receipt No</th>
                       <th>Invoice</th>
-                      <th>Issued On</th>
+                      <th>Date &amp; Time</th>
+                      <th>Payment Mode</th>
                       <th>Amount</th>
-                      <th>Mode</th>
                       <th>Remarks</th>
+                      <th>Download</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {data.receipts.map((rcpt) => (
+                    {filteredReceipts.map((rcpt) => (
                       <tr key={rcpt.receiptNo}>
                         <td className="primary-text">{rcpt.receiptNo}</td>
                         <td>{rcpt.invoiceNo}</td>
-                        <td>{formatShortDate(rcpt.issuedAt)}</td>
-                        <td><strong>{formatCurrencyInr(rcpt.amount)}</strong></td>
+                        <td>{formatDateTime(rcpt.issuedAt)}</td>
                         <td>{rcpt.mode}</td>
+                        <td><strong>{formatCurrencyInr(rcpt.amount)}</strong></td>
                         <td>{rcpt.remarks}</td>
+                        <td>
+                          <button className="btn btn-light" type="button" onClick={() => handleDownloadReceipt(rcpt)}>
+                            Download Receipt ↓
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -475,10 +616,16 @@ export function FeesView({ csrf, onAuthError }: { csrf: string; onAuthError: (er
 
 export function LibraryView({
   csrf,
+  query,
+  studentName,
+  studentId,
   onSuccess,
   onAuthError,
 }: {
   csrf: string;
+  query: string;
+  studentName: string;
+  studentId: string;
   onSuccess: (msg: string) => void;
   onAuthError: (err: unknown) => void;
 }) {
@@ -486,6 +633,7 @@ export function LibraryView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
+  const [fineModalBook, setFineModalBook] = useState<LibraryBookItem | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -521,8 +669,57 @@ export function LibraryView({
     }
   }
 
+  function handleDownloadFineChallan(book: LibraryBookItem) {
+    const generatedAt = formatDateTime(new Date().toISOString());
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Library Fine Challan - ${escapeHtml(book.issueId)}</title>
+<style>
+  body { font-family: 'Segoe UI', Arial, sans-serif; color: #152238; margin: 32px; background: #f8fafc; }
+  .sheet { max-width: 680px; margin: 0 auto; background: #fff; border: 1px solid #dbe3ee; border-radius: 12px; padding: 26px; }
+  h1 { margin: 0 0 4px; font-size: 19px; color: #10233f; }
+  .sub { font-size: 12px; color: #64748b; margin-bottom: 16px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 10px 12px; border: 1px solid #e2e8f0; font-size: 13px; }
+  th { background: #f1f5f9; width: 36%; }
+  .fine { font-size: 16px; font-weight: 800; color: #c24b4b; }
+</style>
+</head>
+<body>
+  <div class="sheet">
+    <h1>CampusOS Central Library — Overdue Fine Challan</h1>
+    <div class="sub">Present this challan at the Library / Accounts Desk to clear overdue fine and unlock re-issue.</div>
+    <table>
+      <tr><th>Issue Reference</th><td>${escapeHtml(book.issueId)}</td></tr>
+      <tr><th>Student Name &amp; ID</th><td>${escapeHtml(studentName)} (${escapeHtml(studentId)})</td></tr>
+      <tr><th>Book Title &amp; ISBN</th><td>${escapeHtml(book.bookTitle)} (ISBN ${escapeHtml(book.isbn)})</td></tr>
+      <tr><th>Issued / Due Date</th><td>${escapeHtml(formatShortDate(book.issuedAt))} → ${escapeHtml(formatShortDate(book.dueDate))}</td></tr>
+      <tr><th>Overdue Days</th><td>${book.overdueDays} day(s)</td></tr>
+      <tr><th>Total Fine Due</th><td class="fine">${escapeHtml(formatCurrencyInr(book.fineAmount))}</td></tr>
+      <tr><th>Generated On</th><td>${escapeHtml(generatedAt)}</td></tr>
+    </table>
+  </div>
+</body>
+</html>`;
+    downloadHtmlFile(`Library-Fine-Challan-${book.issueId}.html`, html);
+    onSuccess(`Downloaded fine challan for ${book.issueId}.`);
+  }
+
   if (loading) return <div className="panel">Loading library circulation &amp; fine details…</div>;
   if (error && !data) return <div className="notice-banner warn">{error}</div>;
+
+  const q = query.trim().toLowerCase();
+  const filteredBooks = (data?.books ?? []).filter(
+    (b) =>
+      !q ||
+      b.bookTitle.toLowerCase().includes(q) ||
+      b.author.toLowerCase().includes(q) ||
+      b.isbn.toLowerCase().includes(q) ||
+      b.status.toLowerCase().includes(q),
+  );
+  const firstOverdue = data?.books.find((b) => b.fineAmount > 0) ?? null;
 
   return (
     <div className="view-grid">
@@ -532,6 +729,13 @@ export function LibraryView({
           <h1 className="page-title">Library Management</h1>
           <p className="page-subtitle">{data?.note} · Late return fine: {formatCurrencyInr(data?.finePerDayInr ?? 10)}/day</p>
         </div>
+        {(data?.totalFineInr ?? 0) > 0 && firstOverdue && (
+          <div className="heading-actions">
+            <button className="btn btn-primary" type="button" onClick={() => setFineModalBook(firstOverdue)}>
+              Pay Fine ({formatCurrencyInr(data?.totalFineInr ?? 0)})
+            </button>
+          </div>
+        )}
       </div>
 
       {error && <div className="notice-banner warn">{error}</div>}
@@ -559,12 +763,12 @@ export function LibraryView({
       <section className="panel table-panel">
         <div className="panel-heading">
           <div>
-            <div className="panel-title">Issued Books &amp; Online Re-issue</div>
-            <div className="panel-caption">Eligible books can be reissued online for 14 days before the due date expires</div>
+            <div className="panel-title">Issued Books, Online Re-issue &amp; Fine Pay</div>
+            <div className="panel-caption">Eligible books can be reissued online for 14 days; overdue books require fine settlement</div>
           </div>
         </div>
-        {!data?.available || data.books.length === 0 ? (
-          <div className="empty-state">No library books currently issued.</div>
+        {!data?.available || filteredBooks.length === 0 ? (
+          <div className="empty-state">No library books match your filter.</div>
         ) : (
           <div className="table-wrap">
             <table className="data-table">
@@ -575,11 +779,11 @@ export function LibraryView({
                   <th>Due / Re-issue Date</th>
                   <th>Re-issues</th>
                   <th>Status &amp; Fine</th>
-                  <th>Online Re-issue</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {data.books.map((book) => (
+                {filteredBooks.map((book) => (
                   <tr key={book.issueId}>
                     <td>
                       <div className="primary-text">{book.bookTitle}</div>
@@ -597,20 +801,24 @@ export function LibraryView({
                       )}
                     </td>
                     <td>
-                      {book.canReissueOnline ? (
-                        <button
-                          className="btn btn-light"
-                          type="button"
-                          disabled={busyId === book.issueId}
-                          onClick={() => void handleReissue(book.issueId)}
-                        >
-                          {busyId === book.issueId ? 'Re-issuing…' : 'Re-issue (+14d)'}
-                        </button>
-                      ) : (
-                        <span className="secondary-text">
-                          {book.status === 'OVERDUE' ? 'Clear fine at desk' : 'Limit reached'}
-                        </span>
-                      )}
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                        {book.canReissueOnline ? (
+                          <button
+                            className="btn btn-light"
+                            type="button"
+                            disabled={busyId === book.issueId}
+                            onClick={() => void handleReissue(book.issueId)}
+                          >
+                            {busyId === book.issueId ? 'Re-issuing…' : 'Re-issue (+14d)'}
+                          </button>
+                        ) : book.fineAmount > 0 ? (
+                          <button className="btn btn-primary" type="button" onClick={() => setFineModalBook(book)}>
+                            Pay Fine ({formatCurrencyInr(book.fineAmount)})
+                          </button>
+                        ) : (
+                          <span className="secondary-text">Re-issue limit reached</span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -619,16 +827,49 @@ export function LibraryView({
           </div>
         )}
       </section>
+
+      {fineModalBook && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="fine-modal-title">
+          <div className="modal">
+            <div className="modal-head">
+              <div>
+                <div className="modal-title" id="fine-modal-title">Library Fine Settlement</div>
+                <div className="panel-caption">{fineModalBook.bookTitle} · Issue {fineModalBook.issueId}</div>
+              </div>
+              <button className="close-btn" type="button" aria-label="Close" onClick={() => setFineModalBook(null)}>×</button>
+            </div>
+            <div className="notice-banner warn">
+              Online fine payment is disabled until the Finance / Library payment gateway is approved. Download the fine challan to settle at the Library / Accounts Counter.
+            </div>
+            <div className="kv-grid">
+              <div className="kv-item"><div className="kv-label">Due Date Missed</div><div className="kv-value">{formatShortDate(fineModalBook.dueDate)}</div></div>
+              <div className="kv-item"><div className="kv-label">Overdue Days</div><div className="kv-value">{fineModalBook.overdueDays} day(s)</div></div>
+              <div className="kv-item"><div className="kv-label">Fine Amount</div><div className="kv-value danger-text">{formatCurrencyInr(fineModalBook.fineAmount)}</div></div>
+              <div className="kv-item"><div className="kv-label">Re-issue Status</div><div className="kv-value">Blocked until fine cleared</div></div>
+            </div>
+            <div className="modal-actions">
+              <button className="btn" type="button" onClick={() => handleDownloadFineChallan(fineModalBook)}>
+                Download Fine Challan ↓
+              </button>
+              <button className="btn btn-primary" type="button" disabled title="Payment gateway integration is pending approval">
+                Pay Fine Online (Pending Gateway Approval)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 export function PlacementView({
   csrf,
+  query,
   onSuccess,
   onAuthError,
 }: {
   csrf: string;
+  query: string;
   onSuccess: (msg: string) => void;
   onAuthError: (err: unknown) => void;
 }) {
@@ -689,6 +930,16 @@ export function PlacementView({
   if (loading) return <div className="panel">Loading upcoming placement drives…</div>;
   if (error && !data) return <div className="notice-banner warn">{error}</div>;
 
+  const q = query.trim().toLowerCase();
+  const filteredDrives = (data?.drives ?? []).filter(
+    (d) =>
+      !q ||
+      d.companyName.toLowerCase().includes(q) ||
+      d.role.toLowerCase().includes(q) ||
+      d.location.toLowerCase().includes(q) ||
+      d.eligibleBranches.join(' ').toLowerCase().includes(q),
+  );
+
   return (
     <div className="view-grid">
       <div className="page-heading">
@@ -701,11 +952,11 @@ export function PlacementView({
 
       {error && <div className="notice-banner warn">{error}</div>}
 
-      {!data || data.drives.length === 0 ? (
-        <div className="panel empty-state">No upcoming placement drives listed yet.</div>
+      {filteredDrives.length === 0 ? (
+        <div className="panel empty-state">No placement drives match your filter.</div>
       ) : (
         <div className="course-cards">
-          {data.drives.map((drive) => (
+          {filteredDrives.map((drive) => (
             <article key={drive.id} className="course-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                 <span className="course-code-badge">{drive.ctc}</span>

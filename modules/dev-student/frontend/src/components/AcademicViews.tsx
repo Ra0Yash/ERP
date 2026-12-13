@@ -7,7 +7,7 @@ import {
   type StudentProfileData,
   type TimetableResponse,
 } from '../api';
-import { AttendanceSubjectPointGraph } from './Charts';
+import { AttendanceSubjectBarGraph } from './Charts';
 
 function resizeImageToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -38,10 +38,12 @@ function resizeImageToDataUrl(file: File): Promise<string> {
 
 export function ProfileView({
   csrf,
+  query,
   onSuccess,
   onAuthError,
 }: {
   csrf: string;
+  query: string;
   onSuccess: (msg: string) => void;
   onAuthError: (err: unknown) => void;
 }) {
@@ -182,6 +184,19 @@ export function ProfileView({
     .map((p) => p[0]?.toUpperCase() ?? '')
     .join('');
 
+  const q = query.trim().toLowerCase();
+  const filteredCourses = (profile.courses ?? []).filter(
+    (c) => !q || c.courseCode.toLowerCase().includes(q) || c.title.toLowerCase().includes(q) || c.facultyName.toLowerCase().includes(q),
+  );
+  const filteredRequests = (profile.changeRequests ?? []).filter(
+    (r) =>
+      !q ||
+      r.requestedPhone.toLowerCase().includes(q) ||
+      r.requestedAlternateEmail.toLowerCase().includes(q) ||
+      r.status.toLowerCase().includes(q) ||
+      r.reason.toLowerCase().includes(q),
+  );
+
   return (
     <div className="view-grid">
       <div className="page-heading">
@@ -289,8 +304,8 @@ export function ProfileView({
             <div className="panel-caption">Currently enrolled courses and faculty assignments</div>
           </div>
         </div>
-        {!profile.courses || profile.courses.length === 0 ? (
-          <div className="empty-state">No courses registered for this semester.</div>
+        {filteredCourses.length === 0 ? (
+          <div className="empty-state">No courses match your search for this semester.</div>
         ) : (
           <div className="table-wrap">
             <table className="data-table">
@@ -303,7 +318,7 @@ export function ProfileView({
                 </tr>
               </thead>
               <tbody>
-                {profile.courses.map((course) => (
+                {filteredCourses.map((course) => (
                   <tr key={course.courseCode}>
                     <td className="primary-text">{course.courseCode}</td>
                     <td>{course.title}</td>
@@ -345,7 +360,7 @@ export function ProfileView({
             </div>
           </form>
 
-          {profile.changeRequests && profile.changeRequests.length > 0 && (
+          {filteredRequests.length > 0 && (
             <div style={{ marginTop: 18 }}>
               <div className="panel-title" style={{ marginBottom: 8 }}>Recent Change Requests</div>
               <div className="table-wrap">
@@ -358,7 +373,7 @@ export function ProfileView({
                     </tr>
                   </thead>
                   <tbody>
-                    {profile.changeRequests.map((item) => (
+                    {filteredRequests.map((item) => (
                       <tr key={item.id}>
                         <td>
                           {item.requestedPhone && <div>Phone: {item.requestedPhone}</div>}
@@ -460,6 +475,10 @@ export function AttendanceTimetableView({
     (s) => !q || s.courseCode.toLowerCase().includes(q) || s.courseTitle.toLowerCase().includes(q),
   );
 
+  const filteredHolidays = (attendance?.upcomingHolidays ?? []).filter(
+    (h) => !q || h.title.toLowerCase().includes(q) || h.holidayType.toLowerCase().includes(q) || h.description.toLowerCase().includes(q),
+  );
+
   const timeBands = Array.from(
     new Set((timetable?.slots ?? []).map((slot) => `${slot.startTime} - ${slot.endTime}`)),
   ).sort();
@@ -502,11 +521,11 @@ export function AttendanceTimetableView({
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <div className="panel-title">Subject Attendance Point Graph</div>
-              <div className="panel-caption">Each subject plotted with attendance % against the 75% threshold</div>
+              <div className="panel-title">Subject Attendance Bar Graph</div>
+              <div className="panel-caption">Each subject shown as a bar with attendance % against the 75% threshold</div>
             </div>
           </div>
-          <AttendanceSubjectPointGraph
+          <AttendanceSubjectBarGraph
             subjects={filteredSubjects.map((s) => ({
               courseCode: s.courseCode,
               courseTitle: s.courseTitle,
@@ -524,11 +543,11 @@ export function AttendanceTimetableView({
               <div className="panel-caption">Official campus academic &amp; festival calendar</div>
             </div>
           </div>
-          {(attendance?.upcomingHolidays ?? []).length === 0 ? (
-            <div className="empty-state">No upcoming holidays scheduled.</div>
+          {filteredHolidays.length === 0 ? (
+            <div className="empty-state">No upcoming holidays match your filter.</div>
           ) : (
             <div className="notifications">
-              {attendance?.upcomingHolidays.map((h) => (
+              {filteredHolidays.map((h) => (
                 <div key={h.id} className="notice">
                   <div className="notice-mark" style={{ background: '#e9f7f3', color: '#178f73' }}>★</div>
                   <div>

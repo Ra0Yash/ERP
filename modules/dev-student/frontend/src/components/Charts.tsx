@@ -1,34 +1,25 @@
 import { formatCurrencyInr, type SubjectAttendancePoint } from '../api';
 
-export function AttendanceSubjectPointGraph({ subjects }: { subjects: SubjectAttendancePoint[] }) {
+export function AttendanceSubjectBarGraph({ subjects }: { subjects: SubjectAttendancePoint[] }) {
   if (subjects.length === 0) {
-    return <div className="empty-state">No subject attendance points available yet.</div>;
+    return <div className="empty-state">No subject attendance data matches your filter.</div>;
   }
 
   const width = 560;
-  const height = 220;
+  const height = 228;
   const padLeft = 42;
-  const padRight = 28;
-  const padTop = 24;
-  const padBottom = 42;
+  const padRight = 24;
+  const padTop = 26;
+  const padBottom = 44;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
-
-  const points = subjects.map((subj, idx) => {
-    const x = subjects.length === 1
-      ? padLeft + plotW / 2
-      : padLeft + (idx / (subjects.length - 1)) * plotW;
-    const clamped = Math.max(0, Math.min(100, subj.percentage));
-    const y = padTop + ((100 - clamped) / 100) * plotH;
-    return { ...subj, x, y, clamped };
-  });
-
-  const polylinePoints = points.map((p) => `${p.x},${p.y}`).join(' ');
+  const slotW = plotW / subjects.length;
+  const barW = Math.min(54, Math.max(24, slotW * 0.48));
   const y75 = padTop + ((100 - 75) / 100) * plotH;
 
   return (
     <div className="point-chart-wrap">
-      <svg viewBox={`0 0 ${width} ${height}`} width="100%" role="img" aria-label="Subject-wise attendance percentage point graph">
+      <svg viewBox={`0 0 ${width} ${height}`} width="100%" role="img" aria-label="Subject-wise attendance percentage bar graph">
         {[100, 75, 50, 25, 0].map((tick) => {
           const y = padTop + ((100 - tick) / 100) * plotH;
           const isThreshold = tick === 75;
@@ -54,32 +45,28 @@ export function AttendanceSubjectPointGraph({ subjects }: { subjects: SubjectAtt
           75% Min
         </text>
 
-        {points.length > 1 && (
-          <polyline
-            fill="none"
-            stroke="#2ca986"
-            strokeWidth="2.5"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-            points={polylinePoints}
-          />
-        )}
+        {subjects.map((subj, idx) => {
+          const clamped = Math.max(0, Math.min(100, subj.percentage));
+          const barH = Math.max(4, (clamped / 100) * plotH);
+          const centerX = padLeft + idx * slotW + slotW / 2;
+          const barX = centerX - barW / 2;
+          const barY = padTop + plotH - barH;
+          const low = clamped < 75;
+          const fill = low ? '#f0a25c' : '#178f73';
+          const bgFill = low ? '#fff5ea' : '#eaf7f3';
 
-        {points.map((pt) => {
-          const low = pt.clamped < 75;
-          const dotColor = low ? '#d9822b' : '#178f73';
           return (
-            <g key={pt.courseCode}>
-              <line x1={pt.x} y1={pt.y} x2={pt.x} y2={padTop + plotH} stroke="#eef3f8" strokeWidth="1" />
-              <circle cx={pt.x} cy={pt.y} r="6" fill="#fff" stroke={dotColor} strokeWidth="3" />
-              <text x={pt.x} y={pt.y - 11} textAnchor="middle" fontSize="10" fontWeight="700" fill={dotColor}>
-                {pt.clamped}%
+            <g key={subj.courseCode}>
+              <rect x={barX} y={padTop} width={barW} height={plotH} rx="6" fill={bgFill} />
+              <rect x={barX} y={barY} width={barW} height={barH} rx="6" fill={fill} />
+              <text x={centerX} y={barY - 6} textAnchor="middle" fontSize="10" fontWeight="700" fill={low ? '#c97b2c' : '#178f73'}>
+                {clamped}%
               </text>
-              <text x={pt.x} y={height - 20} textAnchor="middle" fontSize="10" fontWeight="700" fill="#293c54">
-                {pt.courseCode}
+              <text x={centerX} y={height - 22} textAnchor="middle" fontSize="10" fontWeight="700" fill="#293c54">
+                {subj.courseCode}
               </text>
-              <text x={pt.x} y={height - 8} textAnchor="middle" fontSize="9" fill="#8b97a8">
-                {pt.attendedClasses}/{pt.totalClasses}
+              <text x={centerX} y={height - 9} textAnchor="middle" fontSize="9" fill="#8b97a8">
+                {subj.attendedClasses}/{subj.totalClasses}
               </text>
             </g>
           );

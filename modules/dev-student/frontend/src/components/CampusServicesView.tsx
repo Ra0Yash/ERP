@@ -3,10 +3,12 @@ import { formatShortDate, studentRequest, type ComplaintItem, type GatepassItem 
 
 export function ServicesView({
   csrf,
+  query,
   onSuccess,
   onAuthError,
 }: {
   csrf: string;
+  query: string;
   onSuccess: (msg: string) => void;
   onAuthError: (err: unknown) => void;
 }) {
@@ -96,6 +98,14 @@ export function ServicesView({
 
   if (loading) return <div className="panel">Loading gatepass requests and student complaints…</div>;
 
+  const q = query.trim().toLowerCase();
+  const filteredGatepasses = gatepasses.filter(
+    (g) => !q || g.destination.toLowerCase().includes(q) || g.reason.toLowerCase().includes(q) || g.status.toLowerCase().includes(q),
+  );
+  const filteredComplaints = complaints.filter(
+    (c) => !q || c.subject.toLowerCase().includes(q) || c.category.toLowerCase().includes(q) || c.status.toLowerCase().includes(q),
+  );
+
   return (
     <div className="view-grid">
       <div className="page-heading">
@@ -153,8 +163,8 @@ export function ServicesView({
 
           <div style={{ marginTop: 18 }}>
             <div className="panel-title" style={{ marginBottom: 8 }}>Recent Gatepasses</div>
-            {gatepasses.length === 0 ? (
-              <div className="empty-state">No gatepasses requested yet.</div>
+            {filteredGatepasses.length === 0 ? (
+              <div className="empty-state">No gatepasses match your filter.</div>
             ) : (
               <div className="table-wrap">
                 <table className="data-table">
@@ -166,7 +176,7 @@ export function ServicesView({
                     </tr>
                   </thead>
                   <tbody>
-                    {gatepasses.map((gp) => (
+                    {filteredGatepasses.map((gp) => (
                       <tr key={gp.id}>
                         <td>
                           <div className="primary-text">{gp.destination} ({gp.passType.replace('_', ' ')})</div>
@@ -228,8 +238,8 @@ export function ServicesView({
 
           <div style={{ marginTop: 18 }}>
             <div className="panel-title" style={{ marginBottom: 8 }}>My Complaints</div>
-            {complaints.length === 0 ? (
-              <div className="empty-state">No complaints filed yet.</div>
+            {filteredComplaints.length === 0 ? (
+              <div className="empty-state">No complaints match your filter.</div>
             ) : (
               <div className="table-wrap">
                 <table className="data-table">
@@ -241,7 +251,7 @@ export function ServicesView({
                     </tr>
                   </thead>
                   <tbody>
-                    {complaints.map((cmp) => (
+                    {filteredComplaints.map((cmp) => (
                       <tr key={cmp.id}>
                         <td>
                           <div className="primary-text">{cmp.subject}</div>

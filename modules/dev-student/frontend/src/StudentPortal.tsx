@@ -8,7 +8,7 @@ import {
 } from './api';
 import { AttendanceTimetableView, CoursesAssignmentsView, ProfileView } from './components/AcademicViews';
 import { ServicesView } from './components/CampusServicesView';
-import { AttendanceSubjectPointGraph, FeeDonutChart } from './components/Charts';
+import { AttendanceSubjectBarGraph, FeeDonutChart } from './components/Charts';
 import { FeesView, LibraryView, PlacementView, ResultsView } from './components/ContractViews';
 import './student.css';
 
@@ -313,7 +313,17 @@ export default function StudentPortal() {
           <div className="top-actions">
             <label className="searchbox">
               <span>⌕</span>
-              <input aria-label="Filter current page" placeholder="Filter courses or slots" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <input aria-label="Search current page" placeholder="Search this page…" value={query} onChange={(e) => setQuery(e.target.value)} />
+              {query && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setQuery('')}
+                  style={{ border: 0, background: 'transparent', color: '#7a8799', padding: 0, fontSize: 13 }}
+                >
+                  ×
+                </button>
+              )}
             </label>
             <span className="top-divider" />
             <div className="user-menu">
@@ -329,15 +339,15 @@ export default function StudentPortal() {
 
         <div className="content">
           {authNotice && <div className="notice-banner warn">{authNotice}</div>}
-          {route === 'dashboard' && <DashboardView csrf={csrf} onNavigate={navigate} onAuthError={handleAuthError} />}
-          {route === 'profile' && <ProfileView csrf={csrf} onSuccess={flash} onAuthError={handleAuthError} />}
+          {route === 'dashboard' && <DashboardView csrf={csrf} query={query} onNavigate={navigate} onAuthError={handleAuthError} />}
+          {route === 'profile' && <ProfileView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
           {route === 'attendance' && <AttendanceTimetableView csrf={csrf} query={query} onAuthError={handleAuthError} />}
           {route === 'courses' && <CoursesAssignmentsView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
-          {route === 'results' && <ResultsView csrf={csrf} onSuccess={flash} onAuthError={handleAuthError} />}
-          {route === 'fees' && <FeesView csrf={csrf} onAuthError={handleAuthError} />}
-          {route === 'library' && <LibraryView csrf={csrf} onSuccess={flash} onAuthError={handleAuthError} />}
-          {route === 'placement' && <PlacementView csrf={csrf} onSuccess={flash} onAuthError={handleAuthError} />}
-          {route === 'services' && <ServicesView csrf={csrf} onSuccess={flash} onAuthError={handleAuthError} />}
+          {route === 'results' && <ResultsView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
+          {route === 'fees' && <FeesView csrf={csrf} query={query} studentName={actor.displayName} studentId={actor.studentId ?? ''} onSuccess={flash} onAuthError={handleAuthError} />}
+          {route === 'library' && <LibraryView csrf={csrf} query={query} studentName={actor.displayName} studentId={actor.studentId ?? ''} onSuccess={flash} onAuthError={handleAuthError} />}
+          {route === 'placement' && <PlacementView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
+          {route === 'services' && <ServicesView csrf={csrf} query={query} onSuccess={flash} onAuthError={handleAuthError} />}
         </div>
       </main>
 
@@ -348,10 +358,12 @@ export default function StudentPortal() {
 
 function DashboardView({
   csrf,
+  query,
   onNavigate,
   onAuthError,
 }: {
   csrf: string;
+  query: string;
   onNavigate: (route: StudentRoute) => void;
   onAuthError: (err: unknown) => void;
 }) {
@@ -383,9 +395,18 @@ function DashboardView({
   if (loading) return <div className="panel">Loading student dashboard…</div>;
   if (error || !data) return <div className="notice-banner warn">{error || 'Dashboard unavailable.'}</div>;
 
-  const filteredNotices = data.announcements.filter((item) =>
-    noticeTab === 'exam' ? item.category === 'exam' : item.category !== 'exam',
+  const q = query.trim().toLowerCase();
+  const filteredAttendance = data.subjectAttendance.filter(
+    (s) => !q || s.courseCode.toLowerCase().includes(q) || s.courseTitle.toLowerCase().includes(q),
   );
+  const filteredSchedule = data.todaySchedule.filter(
+    (s) => !q || s.courseCode.toLowerCase().includes(q) || s.courseTitle.toLowerCase().includes(q) || s.room.toLowerCase().includes(q),
+  );
+  const filteredNotices = data.announcements.filter((item) => {
+    const tabMatch = noticeTab === 'exam' ? item.category === 'exam' : item.category !== 'exam';
+    const queryMatch = !q || item.title.toLowerCase().includes(q) || item.message.toLowerCase().includes(q);
+    return tabMatch && queryMatch;
+  });
 
   return (
     <div className="view-grid">
@@ -431,12 +452,12 @@ function DashboardView({
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <div className="panel-title">Attendance % by Subject (Point Graph)</div>
-              <div className="panel-caption">Each subject plotted with exact attendance percentage</div>
+              <div className="panel-title">Attendance % by Subject (Bar Graph)</div>
+              <div className="panel-caption">Each subject shown with exact attendance percentage</div>
             </div>
             <button className="btn btn-light" type="button" onClick={() => onNavigate('attendance')}>Detailed View</button>
           </div>
-          <AttendanceSubjectPointGraph subjects={data.subjectAttendance} />
+          <AttendanceSubjectBarGraph subjects={filteredAttendance} />
         </section>
 
         <section className="panel">
@@ -497,11 +518,11 @@ function DashboardView({
             </div>
             <button className="btn btn-light" type="button" onClick={() => onNavigate('attendance')}>Weekly Table</button>
           </div>
-          {data.todaySchedule.length === 0 ? (
-            <div className="empty-state">No classes scheduled for {data.activeDay}.</div>
+          {filteredSchedule.length === 0 ? (
+            <div className="empty-state">No classes match for {data.activeDay}.</div>
           ) : (
             <div className="slot-list">
-              {data.todaySchedule.map((slot) => (
+              {filteredSchedule.map((slot) => (
                 <div key={slot.id} className="slot-item">
                   <div className="slot-time">{slot.startTime} – {slot.endTime} · {slot.slotType.toUpperCase()}</div>
                   <div className="slot-course">{slot.courseCode} — {slot.courseTitle}</div>
