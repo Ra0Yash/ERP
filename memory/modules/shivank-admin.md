@@ -2,7 +2,7 @@
 
 **Path:** `modules/shivank-admin`  
 **Owner:** Shivank  
-**Status:** Admin core and independent-review fixes were merged through PR #1 on 2026-12-13. New Admin work belongs on `shivank` and needs a follow-up PR.
+**Status:** Admin core and independent-review fixes were merged through PR #1 on 2026-12-13. Follow-up dashboard/bootstrap/policy-test work is in draft PR #6 from `shivank`.
 
 ## Implemented
 

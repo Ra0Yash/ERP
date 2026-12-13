@@ -13,7 +13,7 @@ Build a secure College ERP as one integrated modular monolith for students, facu
 - Finance/academics/attendance/exam/student profile workflows remain dependent on their owning module APIs. Do not infer those features from UI placeholders.
 - Admin API and web startup were checked against local MongoDB on 2026-12-13. The current isolated Admin worktree lacks installed workspace dependencies, so its latest production build could not run; do not install without approval.
 - Repository `https://github.com/shivanklabs/ERP.git` is public with default branch `main`; the connected GitHub account reports push access. Initial bootstrap README commit: `e92a7db732aa7c75cd7bc8f147dcb7ceca448a82`.
-- Admin core PR [#1](https://github.com/shivanklabs/ERP/pull/1) was verified merged on 2026-12-13. Subsequent Admin commits must be published to `shivank` and reviewed in a new PR.
+- Admin core PR [#1](https://github.com/shivanklabs/ERP/pull/1) was verified merged on 2026-12-13. Follow-up dashboard/bootstrap/policy-test work is in draft PR [#6](https://github.com/shivanklabs/ERP/pull/6).
 - GitHub branches created: `main`, `shivank`, `nistha`, `dev`, `saurabh`, and `yash`. The four member branches were created from the scaffold head so all team folders are present. All currently report `protected: false`.
 - The local `F:\ERP` folder has Git metadata. Keep module work on its owning branch and preserve concurrent member work.
 

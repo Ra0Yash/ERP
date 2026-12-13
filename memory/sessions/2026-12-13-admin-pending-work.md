@@ -19,4 +19,4 @@
 - Gate-pass and notification provider/workflow integrations also need approved owners/contracts.
 - Dependency advisory remediation remains approval-gated. The built-in test runner is approved and covers pure policies; database-backed HTTP checks still need a permitted test-data approach.
 - Worktree: `C:\Users\Lenovo\.codex\worktrees\shivank\ERP`, branch `shivank`; do not alter the separate Saurabh branch/worktree.
-- Follow-up PR #1 was verified merged. Commits `fa9fb9d`, `a89b6a9`, `0f176a3`, and `b6c9584` plus merge commit `a8197db` are local on `shivank`; `git push origin HEAD:shivank` was denied with HTTP 403, and the remote still points to `c2a6de6`. Do not claim synced or open a PR until push access works.
+- Follow-up PR #1 was verified merged. Local branch `shivank` was merged with `origin/main` through `2286a6f`, and pushed successfully at `f5bc2a8`. Draft PR [#6](https://github.com/shivanklabs/ERP/pull/6) is open to `main`.
