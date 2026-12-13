@@ -17,5 +17,5 @@ Feature code and Mongoose models stay in their owning `modules/` folders; integr
 
 - Stable student IDs are references only; canonical student profile data has one owner.
 - Student Portal exposes student-scoped profile/course/attendance/timetable APIs, but they do not provide college-wide administrative summaries. Finance, course catalog, timetable, attendance, examination, parent-link, gate-pass and notification summaries are not integrated into Admin; Admin shows only active student login-account counts until owners expose authorized summary contracts.
-- No authorization test framework is configured. MongoDB/API startup and basic auth/dashboard checks were verified on 2026-12-13. Full mutation authorization flows remain unverified. The isolated Shivank worktree currently has no installed workspace dependencies; do not install without approval.
+- Node's built-in test runner covers pure Admin authorization policies without adding dependencies. MongoDB/API startup and basic auth/dashboard checks were verified on 2026-12-13; full mutation authorization flows remain unverified. The isolated Shivank worktree currently has no installed workspace dependencies; do not install without approval.
 - Admin core PR #1 was merged on 2026-12-13. New Admin changes stay on `shivank` and go through a follow-up PR; never push feature work directly to `main`.

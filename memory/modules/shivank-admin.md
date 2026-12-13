@@ -21,12 +21,13 @@
 - Failed login attempts use IP and normalized login ID rate limits; successful requests do not count toward the failed-attempt limit. Admin temporary-password responses are marked no-store.
 - A Class Mentor can create/manage student login accounts only for their assigned class. Student profile/admission data stays owned by the Student Portal.
 - Admin controls; department workflows stay with their owning modules. No payment gateway or duplicate student records.
+- Built-in `node:test` policy tests cover peer-HOD denial, department and class scope, CSRF checks for mutation methods, studentId role validation, and narrowed delegation. They do not replace database-backed HTTP authorization tests.
 
 ## Known integration gaps
 
-- Finance, academic catalog, timetable, attendance, examinations, gate passes, notifications, and cross-module reports have honest placeholder views because their owning APIs/configurations are not present in the repository.
+- Finance, examinations, gate passes, notifications, and cross-module reports lack owner APIs/configuration. Student Portal has personal course/attendance/timetable routes, but no college-wide admin aggregate contract; those dashboard summaries remain placeholders.
 - Student/faculty profile details beyond account identity and assignments require the owning module's data contracts.
-- Local MongoDB/API startup, bootstrap duplicate protection, health, login, dashboard, web loading/proxy, and the Department partial unique index were verified on 2026-12-13. Full mutation/authorization smoke flows and automated authorization tests remain unverified; no test framework is installed.
+- Local MongoDB/API startup, bootstrap duplicate protection, health, login, dashboard, web loading/proxy, and the Department partial unique index were verified on 2026-12-13. Pure authorization policy tests pass; full mutation/HTTP authorization flows remain unverified.
 - Current installed versions: connect-mongo 5.1.0, Mongoose 8.24.13, with MongoDB driver 6.22.0 (via connect-mongo) and 6.20.0 (via Mongoose). Security upgrade requires user approval because connect-mongo 6 / Mongoose 9 are major-version changes.
-- No authorization tests were run. Adding a test framework and database-backed authorization cases requires user approval. MongoDB 6.0.29 was available locally on 2026-12-13; the one-time bootstrap account was subsequently deleted at the user's request.
-- Work is maintained on the Git `shivank` branch and draft PR #1; never push feature work to `main`.
+- Built-in policy tests run with Node and add no package dependency. Database-backed HTTP authorization checks remain unverified. MongoDB 6.0.29 was available locally on 2026-12-13; the one-time bootstrap account was subsequently deleted at the user's request.
+- Work is maintained on the Git `shivank` branch. PR #1 was merged on 2026-12-13; follow-up work needs a new PR after branch push access is restored. Never push feature work directly to `main`.

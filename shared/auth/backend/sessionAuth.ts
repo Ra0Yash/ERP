@@ -1,6 +1,6 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { User } from '../../../modules/shivank-admin/database/models/User.js';
+export { createCsrfToken, csrfMatches } from './csrf.js';
 
 declare module 'express-session' {
   interface SessionData {
@@ -18,13 +18,6 @@ export type Actor = {
   status: string;
   mustChangePassword: boolean;
 };
-
-export function createCsrfToken(): string { return randomBytes(32).toString('base64url'); }
-export function csrfMatches(expected: string | undefined, supplied: string | undefined): boolean {
-  if (!expected || !supplied) return false;
-  const a = Buffer.from(expected); const b = Buffer.from(supplied);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
 
 export async function requireAuthenticated(req: Request, res: Response, next: NextFunction) {
   try {
