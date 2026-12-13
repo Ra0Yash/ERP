@@ -12,5 +12,10 @@
 
 - Respect module ownership and use pull requests into `main`; do not push feature work directly to `main`.
 - Do not install dependencies or change app/database configuration without approval.
+- Dependency compatibility and team consistency:
+  - Treat Windows 10 as a supported development platform. Before proposing a dependency or version change, verify it supports Windows 10 and the project's selected Node.js runtime, including any native binaries or install scripts. If compatibility cannot be verified, do not add it; ask first.
+  - Keep one authoritative `package-lock.json` at the repository root. Team members use the same approved lockfile; do not create per-module lockfiles or install/update dependency trees independently.
+  - If a dependency is used by multiple workspaces, keep its declared version compatible and consistent across them, and resolve one shared version in the root lockfile where possible. Check the resolved tree with `npm ls` before proposing the change.
+  - Any dependency/version change still requires user approval, then must be committed with the root manifest and lockfile together on the owning branch.
 - Keep changes small; do not make unapproved destructive changes, refactors, renames, or deletions.
 - Enforce authorization in backend code when implementing features. Use synthetic data and never commit credentials or real student data.
