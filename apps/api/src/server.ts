@@ -11,6 +11,7 @@ import { authRouter } from './routes/auth.js';
 import { adminRouter } from '../../../modules/shivank-admin/backend/src/routes.js';
 import { studentRouter } from '../../../modules/dev-student/backend/src/routes.js';
 import { libraryRouter } from '../../../modules/saurabh-library/backend/src/routes.js';
+import { registerSaurabhLibraryContracts } from '../../../modules/saurabh-library/backend/src/contracts.js';
 
 const port = Number(process.env.PORT ?? 3000);
 const mongoUri = process.env.MONGODB_URI;
@@ -33,6 +34,8 @@ app.use(session({
   store: MongoStore.create({ mongoUrl: mongoUri, collectionName: 'sessions', ttl: 60 * 60 * 8, autoRemove: 'native' }),
   cookie: { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', maxAge: 8 * 60 * 60 * 1000, path: '/' },
 }));
+
+registerSaurabhLibraryContracts();
 
 app.get('/api/health', (_req, res) => res.json({ data: { status: 'ok' } }));
 app.use('/api/auth', authRouter);

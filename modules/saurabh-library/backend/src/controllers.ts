@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { actorFrom } from '../../../../shared/auth/backend/sessionAuth.js';
 import * as advancedService from './advancedLibraryService.js';
+import * as contracts from './contracts.js';
 import * as service from './libraryService.js';
 import * as resourceService from './onlineResourceService.js';
 import {
@@ -778,8 +779,64 @@ export async function sendIssueReminderController(req: Request, res: Response, n
 export async function listDepartmentAlertsController(req: Request, res: Response, next: NextFunction) {
   try {
     const { departmentId } = departmentOnlyQuerySchema.parse(req.query);
-    const items = await advancedService.listDepartmentAlertLog(actorFrom(res), departmentId);
-    res.json({ data: { items } });
+    const data = await advancedService.listDepartmentAlertLog(actorFrom(res), departmentId);
+    res.json({ data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * Purpose: Retry dispatching a failed or unconfigured SMS/WhatsApp LibraryAlert via configured webhook.
+ * Inputs: req with param id, res Express response, next Express next callback.
+ * Outputs: JSON { data } updated alert status.
+ * Side Effects: Dispatches webhook if configured and updates LibraryAlert.
+ */
+export async function retryDepartmentAlertController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const alertId = objectIdSchema.parse(req.params.id);
+    const data = await advancedService.retryDepartmentAlert(actorFrom(res), alertId);
+    res.json({ data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * Purpose: Expose pending library fines for a student via the Finance integration contract (yash-finance hook).
+ * Inputs: req with param studentId, res Express response, next Express next callback.
+ * Outputs: JSON { data } LibraryFinanceContractPayload.
+ * Side Effects: None (read-only).
+ */
+export async function getFinanceFineContractController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const studentId = String(req.params.studentId ?? '').trim();
+    if (!studentId || studentId.length > 80) {
+      res.status(400).json({ error: 'Invalid Student ID.' });
+      return;
+    }
+    const data = await contracts.getFinanceContractForStudent(actorFrom(res), studentId);
+    res.json({ data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * Purpose: Expose read-only child library circulation & clearance for verified parents (fail-closed until shivank-parent connects).
+ * Inputs: req with param studentId, res Express response, next Express next callback.
+ * Outputs: JSON { data } ParentChildLibraryPayload.
+ * Side Effects: None (read-only).
+ */
+export async function getParentChildLibraryContractController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const studentId = String(req.params.studentId ?? '').trim();
+    if (!studentId || studentId.length > 80) {
+      res.status(400).json({ error: 'Invalid Student ID.' });
+      return;
+    }
+    const data = await contracts.getParentChildLibraryContract(actorFrom(res), studentId);
+    res.json({ data });
   } catch (error) {
     next(error);
   }
