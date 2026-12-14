@@ -283,13 +283,17 @@ export function LibrarianPolicyClearanceView({
     collegeWideClearance: ClearanceReport;
   } | null>(null);
   const [alertLogs, setAlertLogs] = useState<DepartmentAlertLogItem[]>([]);
+  const [providerFlags, setProviderFlags] = useState<{ sms: boolean; whatsapp: boolean }>({ sms: false, whatsapp: false });
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
     try {
       const [pol, logs] = await Promise.all([
         libraryRequest<LibraryPolicyData>(`/library/manage/policy?departmentId=${departmentId}`, csrf),
-        libraryRequest<{ items: DepartmentAlertLogItem[] }>(`/library/manage/alerts?departmentId=${departmentId}`, csrf),
+        libraryRequest<{ externalProvidersConfigured?: { sms: boolean; whatsapp: boolean }; items: DepartmentAlertLogItem[] }>(
+          `/library/manage/alerts?departmentId=${departmentId}`,
+          csrf,
+        ),
       ]);
       setPolicy(pol);
       setStudentMax(String(pol.studentMaxIssues));
@@ -300,11 +304,31 @@ export function LibrarianPolicyClearanceView({
       setGraceDays(String(pol.graceDays));
       setHolidaysInput(pol.holidayDates.join(', '));
       setAlertLogs(logs.items);
+      if (logs.externalProvidersConfigured) setProviderFlags(logs.externalProvidersConfigured);
       setError('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load policy and alert logs.');
     }
   }, [csrf, departmentId]);
+
+  /**
+   * Purpose: Retry sending a previously failed or unconfigured SMS/WhatsApp alert via webhook.
+   * Inputs: alertId target LibraryAlert ID.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls POST /library/manage/alerts/:id/retry and reloads alert outbox.
+   */
+  async function retryAlert(alertId: string) {
+    try {
+      const result = await libraryRequest<{ note: string }>(`/library/manage/alerts/${alertId}/retry`, csrf, {
+        method: 'POST',
+        body: '{}',
+      });
+      await load();
+      onChanged(result.note);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to retry alert.');
+    }
+  }
 
   useEffect(() => {
     void load();
@@ -464,7 +488,9 @@ export function LibrarianPolicyClearanceView({
         <div className="panel-heading">
           <div>
             <div className="panel-title">Recent Reminder & Alert Outbox</div>
-            <div className="panel-caption">In-App alerts deliver immediately; SMS/WhatsApp records wait for an approved external provider</div>
+            <div className="panel-caption">
+              SMS Webhook: {providerFlags.sms ? 'Configured' : 'Not configured'} · WhatsApp Webhook: {providerFlags.whatsapp ? 'Configured' : 'Not configured'}
+            </div>
           </div>
         </div>
         <div className="table-wrap">
@@ -476,7 +502,7 @@ export function LibrarianPolicyClearanceView({
                 <th>Channel</th>
                 <th>Delivery Status</th>
                 <th>Message</th>
-                <th>Date</th>
+                <th>Date / Action</th>
               </tr>
             </thead>
             <tbody>
@@ -493,9 +519,17 @@ export function LibrarianPolicyClearanceView({
                       status={log.deliveryStatus}
                       tone={log.deliveryStatus === 'delivered' ? 'active' : 'pending'}
                     />
+                    {log.errorDetail && <div className="secondary-text">{log.errorDetail}</div>}
                   </td>
                   <td style={{ whiteSpace: 'normal', maxWidth: 360 }}>{log.message}</td>
-                  <td>{formatShortDate(log.createdAt)}</td>
+                  <td>
+                    <div>{formatShortDate(log.createdAt)}</div>
+                    {log.channel !== 'in_app' && log.deliveryStatus !== 'delivered' && (
+                      <button className="btn" style={{ marginTop: 4 }} onClick={() => void retryAlert(log._id)}>
+                        Retry
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
