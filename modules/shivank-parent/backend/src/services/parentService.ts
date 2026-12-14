@@ -19,6 +19,11 @@ import {
   fetchStudentLibraryContract,
 } from '../../../dev-student/backend/src/contracts/crossModuleContracts.js';
 import {
+  GuardianInquiry,
+  type GuardianInquiryCategory,
+  type GuardianInquiryStatus,
+} from '../../database/models/GuardianInquiry.js';
+import {
   GuardianStudentLink,
   type GuardianRelationship,
   type GuardianVerificationMethod,
@@ -31,7 +36,13 @@ import type {
   HydratedGuardianLink,
   HydratedParentProfile,
 } from '../middleware/parentAuth.js';
-import { canManageStudentGuardianLink, isVerifiedActiveLink, type ParentScopeKey } from '../policy.js';
+import {
+  canManageStudentGuardianLink,
+  canPublishParentNotification,
+  isVerifiedActiveLink,
+  resolveAuthorizedChildLink,
+  type ParentScopeKey,
+} from '../policy.js';
 
 export class ParentServiceError extends Error {
   readonly status: number;
@@ -1321,4 +1332,356 @@ export async function updateGuardianLinkScopes(
   );
 
   return { linkId: String(link._id), scopes: nextScopes };
+}
+
+/**
+ * Purpose: Update the authenticated guardian's own contact details and communication preferences without modifying any child records.
+ * Inputs: HydratedParentProfile and validated partial profile contact fields.
+ * Outputs: Updated guardian profile summary.
+ * Side Effects: Updates ParentProfile document in MongoDB.
+ */
+export async function updateOwnParentProfile(
+  parentProfile: HydratedParentProfile,
+  patch: {
+    email?: string;
+    phone?: string;
+    alternatePhone?: string;
+    occupation?: string;
+    address?: string;
+    preferredContactMethod?: 'in_app' | 'email' | 'phone';
+  },
+) {
+  const updates: Record<string, unknown> = {};
+  if (patch.email !== undefined) updates.email = patch.email.toLowerCase();
+  if (patch.phone !== undefined) updates.phone = patch.phone;
+  if (patch.alternatePhone !== undefined) updates.alternatePhone = patch.alternatePhone;
+  if (patch.occupation !== undefined) updates.occupation = patch.occupation;
+  if (patch.address !== undefined) updates.address = patch.address;
+  if (patch.preferredContactMethod !== undefined) updates.preferredContactMethod = patch.preferredContactMethod;
+
+  const updated = await ParentProfile.findOneAndUpdate(
+    { parentProfileId: parentProfile.parentProfileId, deletedAt: null },
+    { $set: updates },
+    { new: true, runValidators: true },
+  ).lean();
+
+  if (!updated) {
+    throw new ParentServiceError(404, 'Parent guardian profile not found.');
+  }
+
+  return {
+    parentProfileId: updated.parentProfileId,
+    fullName: updated.fullName,
+    email: updated.email ?? '',
+    phone: updated.phone,
+    alternatePhone: updated.alternatePhone ?? '',
+    occupation: updated.occupation ?? '',
+    address: updated.address ?? '',
+    preferredContactMethod: updated.preferredContactMethod ?? 'in_app',
+  };
+}
+
+/**
+ * Purpose: List guardian inquiries and PTM requests created by the authenticated parent for their verified children.
+ * Inputs: HydratedParentProfile, HydratedGuardianLink array, and status/studentId filters.
+ * Outputs: Array of formatted inquiry records.
+ * Side Effects: Queries GuardianInquiry and StudentProfile collections.
+ */
+export async function listParentInquiries(
+  parentProfile: HydratedParentProfile,
+  links: HydratedGuardianLink[],
+  filters: { status: string; studentId: string },
+) {
+  const verifiedStudentIds = links.filter(isVerifiedActiveLink).map((l) => l.studentId);
+  if (!verifiedStudentIds.length) return [];
+
+  const normalizedStudent = filters.studentId.trim().toUpperCase();
+  if (normalizedStudent && normalizedStudent !== 'ALL' && !verifiedStudentIds.includes(normalizedStudent)) {
+    throw new ParentServiceError(403, 'Access denied: you cannot view inquiries for an unlinked or unverified student.');
+  }
+
+  const query: Record<string, unknown> = {
+    parentProfileId: parentProfile.parentProfileId,
+    studentId: normalizedStudent && normalizedStudent !== 'ALL' ? normalizedStudent : { $in: verifiedStudentIds },
+    deletedAt: null,
+  };
+  if (filters.status && filters.status !== 'all') query.status = filters.status;
+
+  const [inquiries, students] = await Promise.all([
+    GuardianInquiry.find(query).sort({ createdAt: -1 }).limit(50).lean(),
+    StudentProfile.find({ studentId: { $in: verifiedStudentIds }, deletedAt: null })
+      .select('studentId fullName rollNumber classId')
+      .lean(),
+  ]);
+  const studentMap = new Map(students.map((s) => [s.studentId, s]));
+
+  return inquiries.map((item) => {
+    const student = studentMap.get(item.studentId);
+    return {
+      id: String(item._id),
+      studentId: item.studentId,
+      studentName: student?.fullName ?? item.studentId,
+      studentRollNumber: student?.rollNumber ?? '',
+      studentClassId: student?.classId ?? '',
+      category: item.category,
+      subject: item.subject,
+      message: item.message,
+      preferredMeetingDate: item.preferredMeetingDate ?? null,
+      status: item.status,
+      staffResponse: item.staffResponse ?? '',
+      respondedByLabel: item.respondedByLabel ?? '',
+      respondedAt: item.respondedAt ?? null,
+      createdAt: item.createdAt,
+    };
+  });
+}
+
+/**
+ * Purpose: Submit a new guardian inquiry or PTM request strictly for a verified linked child.
+ * Inputs: HydratedParentProfile, HydratedGuardianLink array, and validated inquiry payload.
+ * Outputs: Created inquiry summary.
+ * Side Effects: Inserts GuardianInquiry document in MongoDB.
+ */
+export async function createParentInquiry(
+  parentProfile: HydratedParentProfile,
+  links: HydratedGuardianLink[],
+  input: {
+    studentId: string;
+    category: GuardianInquiryCategory;
+    subject: string;
+    message: string;
+    preferredMeetingDate?: string;
+  },
+) {
+  const auth = resolveAuthorizedChildLink(input.studentId, links);
+  if (!auth.ok) {
+    throw new ParentServiceError(auth.status, auth.error);
+  }
+
+  let meetingDate: Date | null = null;
+  if (input.preferredMeetingDate && input.preferredMeetingDate.trim()) {
+    const parsed = new Date(input.preferredMeetingDate);
+    if (Number.isNaN(parsed.getTime())) {
+      throw new ParentServiceError(400, 'Provide a valid preferred meeting date.');
+    }
+    meetingDate = parsed;
+  }
+
+  const created = await GuardianInquiry.create({
+    parentProfileId: parentProfile.parentProfileId,
+    parentUserId: new mongoose.Types.ObjectId(parentProfile.userId),
+    studentId: auth.link.studentId,
+    category: input.category,
+    subject: input.subject,
+    message: input.message,
+    preferredMeetingDate: meetingDate,
+    status: 'open',
+  });
+
+  return {
+    id: String(created._id),
+    studentId: created.studentId,
+    category: created.category,
+    subject: created.subject,
+    message: created.message,
+    preferredMeetingDate: created.preferredMeetingDate,
+    status: created.status,
+    createdAt: created.createdAt,
+  };
+}
+
+/**
+ * Purpose: List guardian inquiries across students inside the acting staff member's authorized department or class scope.
+ * Inputs: Staff Actor and status filter.
+ * Outputs: Array of scoped guardian inquiry rows hydrated with parent and student metadata.
+ * Side Effects: Queries StudentProfile, GuardianInquiry, and ParentProfile collections.
+ */
+export async function listScopedGuardianInquiries(actor: Actor, statusFilter: string) {
+  const studentFilter: Record<string, unknown> = { deletedAt: null };
+  const isCollegeWide = actor.assignments.some((a) => a.role === 'IT_CELL_ADMIN' || a.role === 'PRINCIPAL');
+
+  if (!isCollegeWide) {
+    const deptIds = actor.assignments
+      .filter((a) => (a.role === 'DEAN' || a.role === 'HOD') && a.departmentId)
+      .map((a) => new mongoose.Types.ObjectId(a.departmentId!));
+    const classIds = actor.assignments
+      .filter((a) => a.role === 'CLASS_MENTOR' && a.classId)
+      .map((a) => a.classId!.trim().toUpperCase());
+
+    const clauses: Array<Record<string, unknown>> = [];
+    if (deptIds.length) clauses.push({ departmentId: { $in: deptIds } });
+    if (classIds.length) clauses.push({ classId: { $in: classIds } });
+    if (!clauses.length) return [];
+    studentFilter.$or = clauses;
+  }
+
+  const students = await StudentProfile.find(studentFilter)
+    .select('studentId rollNumber fullName classId departmentCode')
+    .lean();
+  const studentIds = students.map((s) => s.studentId);
+  if (!studentIds.length) return [];
+
+  const inquiryQuery: Record<string, unknown> = { studentId: { $in: studentIds }, deletedAt: null };
+  if (statusFilter && statusFilter !== 'all') inquiryQuery.status = statusFilter;
+
+  const inquiries = await GuardianInquiry.find(inquiryQuery).sort({ createdAt: -1 }).limit(60).lean();
+  const parentIds = [...new Set(inquiries.map((i) => i.parentProfileId))];
+  const parents = parentIds.length
+    ? await ParentProfile.find({ parentProfileId: { $in: parentIds }, deletedAt: null })
+        .select('parentProfileId fullName phone')
+        .lean()
+    : [];
+
+  const studentMap = new Map(students.map((s) => [s.studentId, s]));
+  const parentMap = new Map(parents.map((p) => [p.parentProfileId, p]));
+
+  return inquiries.map((item) => {
+    const student = studentMap.get(item.studentId);
+    const parent = parentMap.get(item.parentProfileId);
+    return {
+      id: String(item._id),
+      parentProfileId: item.parentProfileId,
+      parentName: parent?.fullName ?? item.parentProfileId,
+      parentPhone: parent?.phone ?? '',
+      studentId: item.studentId,
+      studentName: student?.fullName ?? item.studentId,
+      studentClassId: student?.classId ?? '',
+      category: item.category,
+      subject: item.subject,
+      message: item.message,
+      preferredMeetingDate: item.preferredMeetingDate ?? null,
+      status: item.status,
+      staffResponse: item.staffResponse ?? '',
+      respondedByLabel: item.respondedByLabel ?? '',
+      respondedAt: item.respondedAt ?? null,
+      createdAt: item.createdAt,
+    };
+  });
+}
+
+/**
+ * Purpose: Record a staff response to a guardian inquiry within authorized department or class scope and write an audit log entry.
+ * Inputs: Acting staff Actor, inquiry ObjectId string, and validated status/response payload.
+ * Outputs: Updated inquiry status summary.
+ * Side Effects: Updates GuardianInquiry and inserts an AuditLog document.
+ */
+export async function respondToGuardianInquiry(
+  actor: Actor,
+  inquiryId: string,
+  input: { status: GuardianInquiryStatus; staffResponse: string },
+) {
+  const inquiry = await GuardianInquiry.findOne({ _id: inquiryId, deletedAt: null });
+  if (!inquiry) {
+    throw new ParentServiceError(404, 'Guardian inquiry not found.');
+  }
+
+  const student = await StudentProfile.findOne({ studentId: inquiry.studentId, deletedAt: null }).lean();
+  if (!student || !canManageStudentGuardianLink(actor, String(student.departmentId), student.classId)) {
+    throw new ParentServiceError(403, 'You do not have scope to respond to this guardian inquiry.');
+  }
+
+  inquiry.status = input.status;
+  inquiry.staffResponse = input.staffResponse;
+  inquiry.respondedBy = new mongoose.Types.ObjectId(actor.id);
+  inquiry.respondedByLabel = actor.loginId;
+  inquiry.respondedAt = new Date();
+  await inquiry.save();
+
+  await writeGuardianAudit(
+    actor,
+    'GUARDIAN_INQUIRY_RESPONDED',
+    `Responded to ${inquiry.parentProfileId} inquiry on ${inquiry.studentId} (${input.status}).`,
+    String(inquiry._id),
+    inquiry.parentProfileId,
+    { studentId: inquiry.studentId, status: input.status },
+  );
+
+  return {
+    id: String(inquiry._id),
+    status: inquiry.status,
+    staffResponse: inquiry.staffResponse,
+    respondedByLabel: inquiry.respondedByLabel,
+    respondedAt: inquiry.respondedAt,
+  };
+}
+
+/**
+ * Purpose: Publish a targeted ParentNotification from authorized staff to a student's verified guardians, a specific parent, or all parents (college-wide).
+ * Inputs: Acting staff Actor and validated notification payload.
+ * Outputs: Created ParentNotification summary.
+ * Side Effects: Inserts ParentNotification and AuditLog documents.
+ */
+export async function publishParentNotificationByStaff(
+  actor: Actor,
+  input: {
+    studentId: string;
+    parentProfileId: string;
+    category: 'academic' | 'attendance' | 'exam' | 'fee' | 'general';
+    tone: 'info' | 'warning' | 'alert';
+    title: string;
+    message: string;
+  },
+) {
+  const targetStudentId = input.studentId.trim().toUpperCase();
+  const targetParentId = input.parentProfileId.trim().toUpperCase();
+
+  let studentRecord: { studentId: string; departmentId: unknown; classId: string } | null = null;
+  if (targetStudentId) {
+    studentRecord = await StudentProfile.findOne({ studentId: targetStudentId, deletedAt: null })
+      .select('studentId departmentId classId')
+      .lean();
+    if (!studentRecord) {
+      throw new ParentServiceError(404, 'Target student profile was not found.');
+    }
+  }
+
+  if (
+    !canPublishParentNotification(
+      actor,
+      studentRecord ? { departmentId: String(studentRecord.departmentId), classId: studentRecord.classId } : null,
+    )
+  ) {
+    throw new ParentServiceError(
+      403,
+      targetStudentId
+        ? 'You do not have scope to send parent alerts for this student.'
+        : 'Only IT Cell Admin or Principal may send college-wide parent notices. Specify a student in your scope.',
+    );
+  }
+
+  if (targetParentId) {
+    const exists = await ParentProfile.exists({ parentProfileId: targetParentId, status: 'active', deletedAt: null });
+    if (!exists) {
+      throw new ParentServiceError(404, 'Target parent profile was not found or is inactive.');
+    }
+  }
+
+  const created = await ParentNotification.create({
+    studentId: targetStudentId || null,
+    parentProfileId: targetParentId || null,
+    category: input.category,
+    tone: input.tone,
+    title: input.title,
+    message: input.message,
+    publishedAt: new Date(),
+  });
+
+  await writeGuardianAudit(
+    actor,
+    'PARENT_NOTIFICATION_PUBLISHED',
+    `Published parent notification "${input.title}"${targetStudentId ? ` for ${targetStudentId}` : ' (college-wide)'}.`,
+    String(created._id),
+    targetParentId || targetStudentId || 'ALL_PARENTS',
+    { category: input.category, tone: input.tone },
+  );
+
+  return {
+    id: String(created._id),
+    studentId: created.studentId,
+    parentProfileId: created.parentProfileId,
+    category: created.category,
+    tone: created.tone,
+    title: created.title,
+    publishedAt: created.publishedAt,
+  };
 }

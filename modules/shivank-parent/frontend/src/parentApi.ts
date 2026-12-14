@@ -388,6 +388,62 @@ export type GuardianLinkCandidatesData = {
   }>;
 };
 
+export type ChildSummaryCardItem = {
+  studentId: string;
+  rollNumber: string;
+  fullName: string;
+  departmentCode: string;
+  departmentName: string;
+  classId: string;
+  semester: number;
+  academicYear: string;
+  program: string;
+  mentorName: string;
+  relationship: string;
+  isPrimaryGuardian: boolean;
+  scopes: Record<ParentScopeKey, boolean>;
+  attendancePercent: number | null;
+  latestSgpa: number | null;
+  latestCgpa: number | null;
+  totalFeeDue: number | null;
+};
+
+export type GuardianInquiryItem = {
+  id: string;
+  studentId: string;
+  studentName: string;
+  studentRollNumber: string;
+  studentClassId: string;
+  category: 'academic_progress' | 'attendance_clarification' | 'fee_clarification' | 'ptm_request' | 'general';
+  subject: string;
+  message: string;
+  preferredMeetingDate: string | null;
+  status: 'open' | 'in_review' | 'resolved' | 'closed';
+  staffResponse: string;
+  respondedByLabel: string;
+  respondedAt: string | null;
+  createdAt: string;
+};
+
+export type ScopedGuardianInquiryItem = {
+  id: string;
+  parentProfileId: string;
+  parentName: string;
+  parentPhone: string;
+  studentId: string;
+  studentName: string;
+  studentClassId: string;
+  category: string;
+  subject: string;
+  message: string;
+  preferredMeetingDate: string | null;
+  status: 'open' | 'in_review' | 'resolved' | 'closed';
+  staffResponse: string;
+  respondedByLabel: string;
+  respondedAt: string | null;
+  createdAt: string;
+};
+
 /**
  * Purpose: Send a JSON request to the Parent Portal or Auth API with credentials and CSRF header when mutating.
  * Inputs: API path (relative to /api), CSRF token, and optional Fetch RequestInit.

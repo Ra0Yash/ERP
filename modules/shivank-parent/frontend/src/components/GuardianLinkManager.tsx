@@ -5,6 +5,7 @@ import {
   type GuardianLinkAdminRow,
   type GuardianLinkCandidatesData,
   type ParentScopeKey,
+  type ScopedGuardianInquiryItem,
 } from '../parentApi';
 import { ParentHeading } from './ParentViews';
 
@@ -24,6 +25,17 @@ export function GuardianLinkManager({ csrf, query }: { csrf: string; query: stri
 
   const [showProvisionModal, setShowProvisionModal] = useState(false);
   const [showLinkModal, setShowLinkModal] = useState(false);
+  const [showNoticeModal, setShowNoticeModal] = useState(false);
+  const [activeTab, setActiveTab] = useState<'links' | 'inquiries'>('links');
+  const [inquiries, setInquiries] = useState<ScopedGuardianInquiryItem[]>([]);
+  const [respondingId, setRespondingId] = useState('');
+  const [responseText, setResponseText] = useState('');
+  const [responseStatus, setResponseStatus] = useState<'in_review' | 'resolved' | 'closed'>('resolved');
+  const [noticeStudentId, setNoticeStudentId] = useState('');
+  const [noticeCategory, setNoticeCategory] = useState<'academic' | 'attendance' | 'exam' | 'fee' | 'general'>('general');
+  const [noticeTone, setNoticeTone] = useState<'info' | 'warning' | 'alert'>('info');
+  const [noticeTitle, setNoticeTitle] = useState('');
+  const [noticeMessage, setNoticeMessage] = useState('');
   const [credentials, setCredentials] = useState<{ loginId: string; initialPassword: string; parentProfileId: string } | null>(null);
 
   const [fullName, setFullName] = useState('');
@@ -53,12 +65,14 @@ export function GuardianLinkManager({ csrf, query }: { csrf: string; query: stri
     setError('');
     try {
       const params = new URLSearchParams({ status: statusFilter, q: query });
-      const [linksRes, candRes] = await Promise.all([
+      const [linksRes, candRes, inqRes] = await Promise.all([
         parentRequest<{ items: GuardianLinkAdminRow[] }>(`/parent/guardian-links?${params.toString()}`, csrf),
         parentRequest<GuardianLinkCandidatesData>('/parent/guardian-links/candidates', csrf),
+        parentRequest<{ items: ScopedGuardianInquiryItem[] }>('/parent/guardian-links/inquiries', csrf),
       ]);
       setLinks(linksRes.items);
       setCandidates(candRes);
+      setInquiries(inqRes.items);
       if (!studentId && candRes.students[0]) setStudentId(candRes.students[0].studentId);
       if (!existingStudentId && candRes.students[0]) setExistingStudentId(candRes.students[0].studentId);
       if (!existingParentId && candRes.parents[0]) setExistingParentId(candRes.parents[0].parentProfileId);
@@ -191,14 +205,77 @@ export function GuardianLinkManager({ csrf, query }: { csrf: string; query: stri
     }
   }
 
+  /**
+   * Purpose: Publish a targeted ParentNotification from authorized staff to guardians in scope.
+   * Inputs: React FormEvent.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls POST /api/parent/guardian-links/notifications and closes modal.
+   */
+  async function handlePublishNotice(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await parentRequest('/parent/guardian-links/notifications', csrf, {
+        method: 'POST',
+        body: JSON.stringify({
+          studentId: noticeStudentId,
+          parentProfileId: '',
+          category: noticeCategory,
+          tone: noticeTone,
+          title: noticeTitle,
+          message: noticeMessage,
+        }),
+      });
+      setShowNoticeModal(false);
+      setNoticeTitle('');
+      setNoticeMessage('');
+      flash('Parent notification published.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Failed to publish parent alert.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /**
+   * Purpose: Submit a staff response to a parent inquiry or PTM request.
+   * Inputs: React FormEvent.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls PATCH /api/parent/guardian-links/inquiries/:id/respond and reloads inquiries.
+   */
+  async function handleRespondInquiry(event: FormEvent) {
+    event.preventDefault();
+    if (!respondingId) return;
+    setBusy(true);
+    setError('');
+    try {
+      await parentRequest(`/parent/guardian-links/inquiries/${encodeURIComponent(respondingId)}/respond`, csrf, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: responseStatus, staffResponse: responseText }),
+      });
+      setRespondingId('');
+      setResponseText('');
+      flash('Guardian inquiry response recorded.');
+      await loadData();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Failed to respond to inquiry.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <>
       <ParentHeading
         eyebrow="STAFF GUARDIAN VERIFICATION DESK"
         title="Guardian-Student Links"
-        subtitle="Provision parent accounts, verify guardian relationships, and manage read-only child access within your scope"
+        subtitle="Provision parent accounts, verify guardian relationships, send parent alerts, and respond to PTM inquiries"
         actions={
           <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="btn" onClick={() => setShowNoticeModal(true)}>
+              Send Parent Alert
+            </button>
             <button type="button" className="btn" onClick={() => setShowLinkModal(true)} disabled={!candidates.parents.length || !candidates.students.length}>
               + Link Existing Guardian
             </button>
@@ -212,7 +289,69 @@ export function GuardianLinkManager({ csrf, query }: { csrf: string; query: stri
       {error && <div className="notice-banner warn">{error}</div>}
       {toast && <div className="toast" role="status">{toast}</div>}
 
-      <section className="panel table-panel">
+      <div className="child-switcher" style={{ marginBottom: 14 }}>
+        <button type="button" className={`btn ${activeTab === 'links' ? 'btn-primary' : ''}`} onClick={() => setActiveTab('links')}>
+          Guardian Links ({links.length})
+        </button>
+        <button type="button" className={`btn ${activeTab === 'inquiries' ? 'btn-primary' : ''}`} onClick={() => setActiveTab('inquiries')}>
+          Guardian Inquiries & PTMs ({inquiries.filter((i) => i.status === 'open' || i.status === 'in_review').length} open)
+        </button>
+      </div>
+
+      {activeTab === 'inquiries' && (
+        <section className="panel table-panel" style={{ marginBottom: 15 }}>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Guardian</th>
+                  <th>Student</th>
+                  <th>Subject</th>
+                  <th>Status</th>
+                  <th>Response</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {inquiries.map((inq) => (
+                  <tr key={inq.id}>
+                    <td>
+                      <div className="primary-text">{inq.parentName}</div>
+                      <div className="secondary-text">{inq.parentPhone}</div>
+                    </td>
+                    <td>
+                      <div className="primary-text">{inq.studentName}</div>
+                      <div className="secondary-text">{inq.studentId} · {inq.studentClassId}</div>
+                    </td>
+                    <td>
+                      <div className="primary-text">{inq.subject}</div>
+                      <div className="secondary-text">{inq.category.replaceAll('_', ' ')}</div>
+                    </td>
+                    <td><span className={`status-pill ${inq.status === 'resolved' || inq.status === 'closed' ? '' : 'pending'}`}>{inq.status}</span></td>
+                    <td>{inq.staffResponse || '—'}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setRespondingId(inq.id);
+                          setResponseText(inq.staffResponse || '');
+                          setResponseStatus('resolved');
+                        }}
+                      >
+                        Respond
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {inquiries.length === 0 && <div className="empty-state">No guardian inquiries in your scope.</div>}
+          </div>
+        </section>
+      )}
+
+      {activeTab === 'links' && <section className="panel table-panel">
         <div className="toolbar">
           <div className="toolbar-left">
             <select
@@ -307,7 +446,7 @@ export function GuardianLinkManager({ csrf, query }: { csrf: string; query: stri
           {loading && <div className="empty-state">Loading guardian links…</div>}
           {!loading && links.length === 0 && <div className="empty-state">No guardian-student links found in your scope.</div>}
         </div>
-      </section>
+      </section>}
 
       {showProvisionModal && (
         <div className="modal-backdrop" onClick={() => setShowProvisionModal(false)}>
@@ -434,6 +573,91 @@ export function GuardianLinkManager({ csrf, query }: { csrf: string; query: stri
               <div className="modal-actions">
                 <button type="button" className="btn" onClick={() => setShowLinkModal(false)}>Cancel</button>
                 <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Linking…' : 'Create Verified Link'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showNoticeModal && (
+        <div className="modal-backdrop" onClick={() => setShowNoticeModal(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div className="modal-title">Publish Parent Notification</div>
+              <button type="button" className="close-btn" onClick={() => setShowNoticeModal(false)}>✕</button>
+            </div>
+            <form onSubmit={handlePublishNotice} style={{ display: 'grid', gap: 12 }}>
+              <div className="field">
+                <label>Target Student (leave blank for college-wide admin notice)</label>
+                <select className="input" value={noticeStudentId} onChange={(e) => setNoticeStudentId(e.target.value)}>
+                  <option value="">College-wide (IT Cell Admin / Principal only)</option>
+                  {candidates.students.map((s) => (
+                    <option key={s.studentId} value={s.studentId}>
+                      {s.fullName} ({s.studentId} · {s.classId})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-grid">
+                <div className="field">
+                  <label>Category</label>
+                  <select className="input" value={noticeCategory} onChange={(e) => setNoticeCategory(e.target.value as typeof noticeCategory)}>
+                    <option value="general">General</option>
+                    <option value="academic">Academic</option>
+                    <option value="attendance">Attendance</option>
+                    <option value="exam">Examination</option>
+                    <option value="fee">Fee</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Tone</label>
+                  <select className="input" value={noticeTone} onChange={(e) => setNoticeTone(e.target.value as typeof noticeTone)}>
+                    <option value="info">Info</option>
+                    <option value="warning">Warning</option>
+                    <option value="alert">Alert</option>
+                  </select>
+                </div>
+              </div>
+              <div className="field">
+                <label>Title</label>
+                <input className="input" value={noticeTitle} onChange={(e) => setNoticeTitle(e.target.value)} required minLength={4} maxLength={160} />
+              </div>
+              <div className="field">
+                <label>Message</label>
+                <textarea className="input" rows={3} style={{ height: 'auto', padding: 10 }} value={noticeMessage} onChange={(e) => setNoticeMessage(e.target.value)} required minLength={8} maxLength={800} />
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="btn" onClick={() => setShowNoticeModal(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Publishing…' : 'Publish Notification'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {respondingId && (
+        <div className="modal-backdrop" onClick={() => setRespondingId('')}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div className="modal-title">Respond to Guardian Inquiry</div>
+              <button type="button" className="close-btn" onClick={() => setRespondingId('')}>✕</button>
+            </div>
+            <form onSubmit={handleRespondInquiry} style={{ display: 'grid', gap: 12 }}>
+              <div className="field">
+                <label>Status</label>
+                <select className="input" value={responseStatus} onChange={(e) => setResponseStatus(e.target.value as typeof responseStatus)}>
+                  <option value="in_review">In Review</option>
+                  <option value="resolved">Resolved</option>
+                  <option value="closed">Closed</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Official Response</label>
+                <textarea className="input" rows={4} style={{ height: 'auto', padding: 10 }} value={responseText} onChange={(e) => setResponseText(e.target.value)} required minLength={4} maxLength={1000} />
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="btn" onClick={() => setRespondingId('')}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save Response'}</button>
               </div>
             </form>
           </div>

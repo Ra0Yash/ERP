@@ -6,6 +6,7 @@ import {
 } from './parentApi';
 import { GuardianLinkManager } from './components/GuardianLinkManager';
 import {
+  AllWardsOverviewView,
   ChildAcademicsView,
   ChildAttendanceView,
   ChildFeesView,
@@ -13,11 +14,14 @@ import {
   ChildOverviewView,
   ChildResultsView,
   GuardianLinksOverviewView,
+  ParentInquiriesView,
   ParentNotificationsView,
+  ParentProfilePreferencesView,
 } from './components/ParentViews';
 import './parent.css';
 
 type ParentSection =
+  | 'All Wards'
   | 'Overview'
   | 'Attendance'
   | 'Academic Progress'
@@ -25,13 +29,16 @@ type ParentSection =
   | 'Fee Status'
   | 'Library Summary'
   | 'Notifications'
-  | 'Guardian Links';
+  | 'Inquiries & PTM'
+  | 'Guardian Links'
+  | 'Contact Preferences';
 
 const MENU_ITEMS: Array<{
   section: ParentSection;
   icon: string;
   group: 'ward' | 'records' | 'account';
 }> = [
+  { section: 'All Wards', icon: '▦', group: 'ward' },
   { section: 'Overview', icon: '⌂', group: 'ward' },
   { section: 'Attendance', icon: '◷', group: 'ward' },
   { section: 'Academic Progress', icon: '▤', group: 'ward' },
@@ -39,7 +46,9 @@ const MENU_ITEMS: Array<{
   { section: 'Fee Status', icon: '₹', group: 'records' },
   { section: 'Library Summary', icon: '▣', group: 'records' },
   { section: 'Notifications', icon: '♧', group: 'account' },
+  { section: 'Inquiries & PTM', icon: '✎', group: 'account' },
   { section: 'Guardian Links', icon: '♙', group: 'account' },
+  { section: 'Contact Preferences', icon: '⚙', group: 'account' },
 ];
 
 const GUARDIAN_MANAGER_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR']);
@@ -468,7 +477,7 @@ export default function ParentPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: ()
         <div className="content">
           {contextError && <div className="notice-banner warn">{contextError}</div>}
 
-          {verifiedChildren.length > 0 && section !== 'Notifications' && section !== 'Guardian Links' && (
+          {verifiedChildren.length > 0 && section !== 'All Wards' && section !== 'Notifications' && section !== 'Inquiries & PTM' && section !== 'Guardian Links' && section !== 'Contact Preferences' && (
             <div className="child-switcher" role="tablist" aria-label="Select verified child">
               {verifiedChildren.map((child) => (
                 <button
@@ -491,7 +500,7 @@ export default function ParentPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: ()
             </div>
           )}
 
-          {context && verifiedChildren.length === 0 && section !== 'Guardian Links' && section !== 'Notifications' && (
+          {context && verifiedChildren.length === 0 && section !== 'Guardian Links' && section !== 'Notifications' && section !== 'Contact Preferences' && (
             <section className="panel">
               <div className="empty-state">
                 <div className="empty-icon">♙</div>
@@ -507,6 +516,15 @@ export default function ParentPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: ()
             </section>
           )}
 
+          {section === 'All Wards' && (
+            <AllWardsOverviewView
+              refresh={refresh}
+              onSelectChild={(id) => {
+                setSelectedStudentId(id);
+                setSection('Overview');
+              }}
+            />
+          )}
           {activeChild && section === 'Overview' && (
             <ChildOverviewView child={activeChild} refresh={refresh} onNavigate={(next) => setSection(next as ParentSection)} />
           )}
@@ -536,8 +554,26 @@ export default function ParentPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: ()
               }}
             />
           )}
+          {context && section === 'Inquiries & PTM' && (
+            <ParentInquiriesView
+              csrf={csrf}
+              context={context}
+              refresh={refresh}
+              onSubmitted={() => setRefresh((val) => val + 1)}
+            />
+          )}
           {context && section === 'Guardian Links' && (
             <GuardianLinksOverviewView context={context} />
+          )}
+          {context && section === 'Contact Preferences' && (
+            <ParentProfilePreferencesView
+              csrf={csrf}
+              context={context}
+              onUpdated={() => {
+                setRefresh((val) => val + 1);
+                void refreshSession();
+              }}
+            />
           )}
         </div>
       </main>

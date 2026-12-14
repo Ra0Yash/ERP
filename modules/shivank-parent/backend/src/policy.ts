@@ -154,3 +154,21 @@ export function resolveAuthorizedChildLink<T extends PolicyGuardianLink>(
 
   return { ok: true, link: matching };
 }
+
+/**
+ * Purpose: Verify whether an acting staff member can publish a parent notification for a target student or college-wide scope.
+ * Inputs: Acting staff PolicyActor and optional target student departmentId/classId (null when targeting all in college).
+ * Outputs: Boolean true when actor scope permits publishing the parent notification.
+ * Side Effects: None.
+ */
+export function canPublishParentNotification(
+  actor: PolicyActor,
+  targetStudent?: { departmentId: string; classId: string } | null,
+): boolean {
+  if (!isGuardianVerificationManager(actor)) return false;
+  if (!targetStudent) {
+    return actor.assignments.some((entry) => entry.role === 'IT_CELL_ADMIN' || entry.role === 'PRINCIPAL');
+  }
+  return canManageStudentGuardianLink(actor, targetStudent.departmentId, targetStudent.classId);
+}
+

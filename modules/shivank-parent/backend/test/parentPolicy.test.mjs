@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   canManageStudentGuardianLink,
+  canPublishParentNotification,
   hasLinkScope,
   isGuardianVerificationManager,
   isParentActor,
@@ -125,4 +126,19 @@ test('resolveAuthorizedChildLink supports multi-child access and rejects unlinke
   const unlinkedChild = resolveAuthorizedChildLink('STU-999', links, 'academics');
   assert.equal(unlinkedChild.ok, false);
   if (!unlinkedChild.ok) assert.equal(unlinkedChild.status, 403);
+});
+
+test('canPublishParentNotification restricts college-wide notices to IT Cell Admin and Principal while scoping student notices', () => {
+  assert.equal(canPublishParentNotification({ assignments: [{ role: 'IT_CELL_ADMIN' }] }, null), true);
+  assert.equal(canPublishParentNotification({ assignments: [{ role: 'PRINCIPAL' }] }, null), true);
+  assert.equal(canPublishParentNotification({ assignments: [{ role: 'HOD', departmentId: 'dept-cs' }] }, null), false);
+  assert.equal(
+    canPublishParentNotification({ assignments: [{ role: 'HOD', departmentId: 'dept-cs' }] }, { departmentId: 'dept-cs', classId: 'CS-A' }),
+    true,
+  );
+  assert.equal(
+    canPublishParentNotification({ assignments: [{ role: 'CLASS_MENTOR', classId: 'CS-A' }] }, { departmentId: 'dept-cs', classId: 'CS-B' }),
+    false,
+  );
+  assert.equal(canPublishParentNotification({ assignments: [{ role: 'PARENT' }] }, { departmentId: 'dept-cs', classId: 'CS-A' }), false);
 });

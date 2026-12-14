@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   formatParentDate,
   parentRequest,
@@ -8,6 +8,8 @@ import {
   type ChildLibraryData,
   type ChildOverviewData,
   type ChildResultsData,
+  type ChildSummaryCardItem,
+  type GuardianInquiryItem,
   type ParentContextData,
   type ParentNotificationItem,
   type VerifiedChildSummary,
@@ -111,6 +113,11 @@ export function ChildOverviewView({
       <ParentHeading
         title={`${data.student.fullName} — Overview`}
         subtitle={`${data.student.rollNumber} · ${data.student.program} (${data.student.departmentCode}) · Class ${data.student.classId} · Sem ${data.student.semester}`}
+        actions={
+          <button type="button" className="btn" onClick={() => window.print()}>
+            Print Report
+          </button>
+        }
       />
 
       {data.lowAttendanceAlerts.length > 0 && (
@@ -709,21 +716,26 @@ export function ChildResultsView({ child, refresh }: { child: VerifiedChildSumma
         title={`${child.fullName} — Published Results`}
         subtitle="Verified read-only access to published semester results and internal marks"
         actions={
-          data?.semestersAvailable.length ? (
-            <select
-              className="input"
-              aria-label="Filter semester"
-              value={semester}
-              onChange={(e) => setSemester(e.target.value)}
-            >
-              <option value="all">All semesters</option>
-              {data.semestersAvailable.map((sem) => (
-                <option key={sem} value={String(sem)}>
-                  Semester {sem}
-                </option>
-              ))}
-            </select>
-          ) : null
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="btn" onClick={() => window.print()}>
+              Print Transcript
+            </button>
+            {data?.semestersAvailable.length ? (
+              <select
+                className="input"
+                aria-label="Filter semester"
+                value={semester}
+                onChange={(e) => setSemester(e.target.value)}
+              >
+                <option value="all">All semesters</option>
+                {data.semestersAvailable.map((sem) => (
+                  <option key={sem} value={String(sem)}>
+                    Semester {sem}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </div>
         }
       />
 
@@ -1326,6 +1338,399 @@ export function GuardianLinksOverviewView({ context }: { context: ParentContextD
           </div>
         </section>
       )}
+    </>
+  );
+}
+
+/**
+ * Purpose: Render a consolidated All-Wards comparison dashboard across all verified linked children for multi-child guardians.
+ * Inputs: Refresh counter and callback to select a child and open their Overview tab.
+ * Outputs: Multi-child summary JSX view.
+ * Side Effects: Fetches /api/parent/children.
+ */
+export function AllWardsOverviewView({
+  refresh,
+  onSelectChild,
+}: {
+  refresh: number;
+  onSelectChild: (studentId: string) => void;
+}) {
+  const [items, setItems] = useState<ChildSummaryCardItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    parentRequest<{ items: ChildSummaryCardItem[] }>('/parent/children', '')
+      .then((res) => {
+        if (active) setItems(res.items);
+      })
+      .catch((cause) => {
+        if (active) setError(cause instanceof Error ? cause.message : 'Unable to load linked wards.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [refresh]);
+
+  return (
+    <>
+      <ParentHeading
+        title="All Verified Wards"
+        subtitle="Consolidated read-only snapshot across every verified student linked to your guardian account"
+      />
+      {error && <div className="notice-banner warn">{error}</div>}
+      {loading && <section className="panel"><div className="empty-state">Loading linked wards…</div></section>}
+      {!loading && items.length === 0 && (
+        <section className="panel">
+          <div className="empty-state">No verified linked children are currently available.</div>
+        </section>
+      )}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: 15 }}>
+        {items.map((ward) => (
+          <section key={ward.studentId} className="panel">
+            <div className="panel-heading">
+              <div>
+                <div className="panel-title">{ward.fullName}</div>
+                <div className="panel-caption">
+                  {ward.rollNumber} · {ward.program} ({ward.departmentCode}) · {ward.classId} · Sem {ward.semester}
+                </div>
+              </div>
+              <span className="status-pill">{ward.relationship.replaceAll('_', ' ')}</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
+              <div style={{ padding: 10, borderRadius: 9, background: '#f7f9fc' }}>
+                <div className="secondary-text">Attendance</div>
+                <div className="primary-text" style={{ fontSize: 16 }}>
+                  {ward.attendancePercent !== null ? `${ward.attendancePercent}%` : '—'}
+                </div>
+              </div>
+              <div style={{ padding: 10, borderRadius: 9, background: '#f7f9fc' }}>
+                <div className="secondary-text">Latest SGPA / CGPA</div>
+                <div className="primary-text" style={{ fontSize: 16 }}>
+                  {ward.latestSgpa !== null ? `${ward.latestSgpa.toFixed(2)} / ${(ward.latestCgpa ?? ward.latestSgpa).toFixed(2)}` : '—'}
+                </div>
+              </div>
+              <div style={{ padding: 10, borderRadius: 9, background: '#f7f9fc' }}>
+                <div className="secondary-text">Fee Due</div>
+                <div className="primary-text" style={{ fontSize: 16 }}>
+                  {formatInr(ward.totalFeeDue)}
+                </div>
+              </div>
+              <div style={{ padding: 10, borderRadius: 9, background: '#f7f9fc' }}>
+                <div className="secondary-text">Class Mentor</div>
+                <div className="primary-text" style={{ fontSize: 12 }}>{ward.mentorName}</div>
+              </div>
+            </div>
+            <button type="button" className="btn btn-primary" style={{ width: '100%' }} onClick={() => onSelectChild(ward.studentId)}>
+              Open {ward.fullName}’s Portal →
+            </button>
+          </section>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/**
+ * Purpose: Allow verified guardians to submit PTM or academic/attendance/fee clarification inquiries and track staff responses.
+ * Inputs: CSRF token, ParentContextData, refresh counter, and callback after creation.
+ * Outputs: Guardian Inquiries & PTM JSX view.
+ * Side Effects: Fetches /api/parent/inquiries and submits POST /api/parent/inquiries.
+ */
+export function ParentInquiriesView({
+  csrf,
+  context,
+  refresh,
+  onSubmitted,
+}: {
+  csrf: string;
+  context: ParentContextData;
+  refresh: number;
+  onSubmitted: () => void;
+}) {
+  const [items, setItems] = useState<GuardianInquiryItem[]>([]);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const [studentId, setStudentId] = useState(context.verifiedChildren[0]?.studentId ?? '');
+  const [category, setCategory] = useState<GuardianInquiryItem['category']>('ptm_request');
+  const [subject, setSubject] = useState('');
+  const [message, setMessage] = useState('');
+  const [preferredMeetingDate, setPreferredMeetingDate] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    setError('');
+    parentRequest<{ items: GuardianInquiryItem[] }>(`/parent/inquiries?status=${encodeURIComponent(statusFilter)}`, csrf)
+      .then((res) => {
+        if (active) setItems(res.items);
+      })
+      .catch((cause) => {
+        if (active) setError(cause instanceof Error ? cause.message : 'Unable to load inquiries.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [csrf, statusFilter, refresh]);
+
+  /**
+   * Purpose: Submit a new guardian inquiry or PTM request for a verified child.
+   * Inputs: React FormEvent.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls POST /api/parent/inquiries and resets form inputs.
+   */
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!studentId) return;
+    setBusy(true);
+    setError('');
+    try {
+      await parentRequest('/parent/inquiries', csrf, {
+        method: 'POST',
+        body: JSON.stringify({
+          studentId,
+          category,
+          subject,
+          message,
+          preferredMeetingDate,
+        }),
+      });
+      setSubject('');
+      setMessage('');
+      setPreferredMeetingDate('');
+      onSubmitted();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not submit inquiry.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <ParentHeading
+        title="Mentor Inquiries & PTM Requests"
+        subtitle="Send questions or Parent-Teacher Meeting requests to your verified ward’s Class Mentor or Department"
+      />
+      {error && <div className="notice-banner warn">{error}</div>}
+
+      <div className="parent-two-col">
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <div className="panel-title">New Guardian Inquiry / PTM Request</div>
+              <div className="panel-caption">Only verified wards can be selected</div>
+            </div>
+          </div>
+          {context.verifiedChildren.length === 0 ? (
+            <div className="empty-state">Verify a guardian-student link before submitting inquiries.</div>
+          ) : (
+            <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 12 }}>
+              <div className="form-grid">
+                <div className="field">
+                  <label>Ward</label>
+                  <select className="input" value={studentId} onChange={(e) => setStudentId(e.target.value)} required>
+                    {context.verifiedChildren.map((child) => (
+                      <option key={child.studentId} value={child.studentId}>
+                        {child.fullName} ({child.classId})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Category</label>
+                  <select className="input" value={category} onChange={(e) => setCategory(e.target.value as GuardianInquiryItem['category'])}>
+                    <option value="ptm_request">PTM / Meeting Request</option>
+                    <option value="academic_progress">Academic Progress</option>
+                    <option value="attendance_clarification">Attendance Clarification</option>
+                    <option value="fee_clarification">Fee Clarification</option>
+                    <option value="general">General Query</option>
+                  </select>
+                </div>
+              </div>
+              <div className="field">
+                <label>Subject</label>
+                <input className="input" value={subject} onChange={(e) => setSubject(e.target.value)} required minLength={4} maxLength={160} placeholder="e.g. Request for mid-semester academic discussion" />
+              </div>
+              <div className="field">
+                <label>Preferred Meeting Date (Optional)</label>
+                <input className="input" type="date" value={preferredMeetingDate} onChange={(e) => setPreferredMeetingDate(e.target.value)} />
+              </div>
+              <div className="field">
+                <label>Message</label>
+                <textarea className="input" rows={4} style={{ height: 'auto', padding: 10 }} value={message} onChange={(e) => setMessage(e.target.value)} required minLength={10} maxLength={1200} />
+              </div>
+              <button type="submit" className="btn btn-primary" disabled={busy}>
+                {busy ? 'Submitting…' : 'Submit Inquiry'}
+              </button>
+            </form>
+          )}
+        </section>
+
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <div className="panel-title">Submitted Inquiries ({items.length})</div>
+              <div className="panel-caption">Track mentor & admin responses</div>
+            </div>
+            <select className="input" aria-label="Filter inquiry status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+              <option value="all">All statuses</option>
+              <option value="open">Open</option>
+              <option value="in_review">In review</option>
+              <option value="resolved">Resolved</option>
+              <option value="closed">Closed</option>
+            </select>
+          </div>
+          {items.length === 0 ? (
+            <div className="empty-state">No guardian inquiries submitted yet.</div>
+          ) : (
+            <div className="notifications">
+              {items.map((item) => (
+                <div key={item.id} className="notice" style={{ display: 'grid', gap: 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                    <div className="notice-title">{item.subject}</div>
+                    <span className={`status-pill ${item.status === 'resolved' || item.status === 'closed' ? '' : 'pending'}`}>
+                      {item.status.replaceAll('_', ' ')}
+                    </span>
+                  </div>
+                  <div className="secondary-text">
+                    {item.studentName} · {item.category.replaceAll('_', ' ')} · {formatParentDate(item.createdAt)}
+                    {item.preferredMeetingDate ? ` · Preferred date: ${formatParentDate(item.preferredMeetingDate)}` : ''}
+                  </div>
+                  <div className="notice-copy" style={{ color: '#394b63' }}>{item.message}</div>
+                  {item.staffResponse && (
+                    <div style={{ padding: 9, borderRadius: 8, background: '#eefaf6', fontSize: 11, color: '#1b5f4c' }}>
+                      <strong>Response ({item.respondedByLabel || 'Staff'}):</strong> {item.staffResponse}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}
+
+/**
+ * Purpose: Allow a verified guardian to update their own contact details and communication preferences without editing any child data.
+ * Inputs: CSRF token, ParentContextData, and onUpdated callback.
+ * Outputs: Guardian Profile & Preferences JSX view.
+ * Side Effects: Sends PATCH /api/parent/profile.
+ */
+export function ParentProfilePreferencesView({
+  csrf,
+  context,
+  onUpdated,
+}: {
+  csrf: string;
+  context: ParentContextData;
+  onUpdated: () => void;
+}) {
+  const [phone, setPhone] = useState(context.parentProfile.phone);
+  const [alternatePhone, setAlternatePhone] = useState(context.parentProfile.alternatePhone);
+  const [email, setEmail] = useState(context.parentProfile.email);
+  const [occupation, setOccupation] = useState(context.parentProfile.occupation);
+  const [address, setAddress] = useState(context.parentProfile.address);
+  const [preferredContactMethod, setPreferredContactMethod] = useState(context.parentProfile.preferredContactMethod || 'in_app');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [savedNotice, setSavedNotice] = useState('');
+
+  /**
+   * Purpose: Save updated guardian contact preferences to ParentProfile.
+   * Inputs: React FormEvent.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls PATCH /api/parent/profile and triggers context refresh.
+   */
+  async function handleSave(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    setSavedNotice('');
+    try {
+      await parentRequest('/parent/profile', csrf, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          phone,
+          alternatePhone,
+          email,
+          occupation,
+          address,
+          preferredContactMethod,
+        }),
+      });
+      setSavedNotice('Guardian contact preferences updated.');
+      onUpdated();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to save contact preferences.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <ParentHeading
+        title="Guardian Contact Preferences"
+        subtitle="Update your own contact phone, address, and alert preference (ward records remain read-only)"
+      />
+      {error && <div className="notice-banner warn">{error}</div>}
+      {savedNotice && <div className="notice-banner">{savedNotice}</div>}
+
+      <section className="panel">
+        <div className="panel-heading">
+          <div>
+            <div className="panel-title">{context.parentProfile.fullName}</div>
+            <div className="panel-caption">Guardian Profile ID: {context.parentProfile.parentProfileId}</div>
+          </div>
+        </div>
+        <form onSubmit={handleSave} style={{ display: 'grid', gap: 14 }}>
+          <div className="form-grid">
+            <div className="field">
+              <label>Primary Phone</label>
+              <input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} required minLength={7} maxLength={20} />
+            </div>
+            <div className="field">
+              <label>Alternate Phone</label>
+              <input className="input" value={alternatePhone} onChange={(e) => setAlternatePhone(e.target.value)} maxLength={20} />
+            </div>
+            <div className="field">
+              <label>Email</label>
+              <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} />
+            </div>
+            <div className="field">
+              <label>Preferred Contact Method</label>
+              <select className="input" value={preferredContactMethod} onChange={(e) => setPreferredContactMethod(e.target.value)}>
+                <option value="in_app">In-App Portal Alerts</option>
+                <option value="email">Email</option>
+                <option value="phone">Phone / SMS</option>
+              </select>
+            </div>
+            <div className="field">
+              <label>Occupation</label>
+              <input className="input" value={occupation} onChange={(e) => setOccupation(e.target.value)} maxLength={120} />
+            </div>
+            <div className="field">
+              <label>Residential Address</label>
+              <input className="input" value={address} onChange={(e) => setAddress(e.target.value)} maxLength={300} />
+            </div>
+          </div>
+          <div>
+            <button type="submit" className="btn btn-primary" disabled={saving}>
+              {saving ? 'Saving…' : 'Save Contact Preferences'}
+            </button>
+          </div>
+        </form>
+      </section>
     </>
   );
 }

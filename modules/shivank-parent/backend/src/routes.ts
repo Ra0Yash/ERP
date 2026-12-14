@@ -3,6 +3,7 @@ import { requireAuthenticated } from '../../../../shared/auth/backend/sessionAut
 import {
   handleAcknowledgeNotification,
   handleCreateGuardianLink,
+  handleCreateParentInquiry,
   handleGetChildAcademics,
   handleGetChildAttendance,
   handleGetChildFees,
@@ -14,8 +15,13 @@ import {
   handleListChildren,
   handleListGuardianLinks,
   handleListNotifications,
+  handleListParentInquiries,
+  handleListScopedInquiries,
   handleProvisionParent,
+  handlePublishParentNotification,
+  handleRespondInquiry,
   handleUpdateLinkScopes,
+  handleUpdateOwnProfile,
   handleVerifyGuardianLink,
 } from './controllers/parentController.js';
 import {
@@ -37,6 +43,9 @@ parentRouter.post('/guardian-links/provision-parent', requireGuardianManager, ha
 parentRouter.post('/guardian-links', requireGuardianManager, handleCreateGuardianLink);
 parentRouter.patch('/guardian-links/:linkId/verification', requireGuardianManager, handleVerifyGuardianLink);
 parentRouter.patch('/guardian-links/:linkId/scopes', requireGuardianManager, handleUpdateLinkScopes);
+parentRouter.get('/guardian-links/inquiries', requireGuardianManager, handleListScopedInquiries);
+parentRouter.patch('/guardian-links/inquiries/:inquiryId/respond', requireGuardianManager, handleRespondInquiry);
+parentRouter.post('/guardian-links/notifications', requireGuardianManager, handlePublishParentNotification);
 
 // Parent-facing portal routes (strictly read-only for all child academic, attendance, exam, and fee records)
 parentRouter.use(requireParentAccess);
@@ -44,6 +53,7 @@ parentRouter.all('/children', enforceReadOnlyParentAccess);
 parentRouter.all('/children/*rest', enforceReadOnlyParentAccess);
 
 parentRouter.get('/context', handleGetContext);
+parentRouter.patch('/profile', handleUpdateOwnProfile);
 parentRouter.get('/children', handleListChildren);
 parentRouter.get('/children/:studentId/overview', requireAuthorizedChild('academics'), handleGetChildOverview);
 parentRouter.get('/children/:studentId/attendance', requireAuthorizedChild('attendance'), handleGetChildAttendance);
@@ -54,3 +64,5 @@ parentRouter.get('/children/:studentId/library', requireAuthorizedChild('library
 
 parentRouter.get('/notifications', handleListNotifications);
 parentRouter.post('/notifications/:notificationId/acknowledge', handleAcknowledgeNotification);
+parentRouter.get('/inquiries', handleListParentInquiries);
+parentRouter.post('/inquiries', handleCreateParentInquiry);

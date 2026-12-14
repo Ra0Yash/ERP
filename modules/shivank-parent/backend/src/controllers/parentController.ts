@@ -8,6 +8,7 @@ import {
 import {
   acknowledgeParentNotification,
   createAdditionalGuardianLink,
+  createParentInquiry,
   getChildAcademics,
   getChildAttendance,
   getChildFees,
@@ -16,23 +17,33 @@ import {
   getChildResults,
   getParentContext,
   listGuardianLinkCandidates,
+  listParentInquiries,
   listParentNotifications,
+  listScopedGuardianInquiries,
   listScopedGuardianLinks,
   listVerifiedChildrenOverview,
   ParentServiceError,
   provisionParentWithLink,
+  publishParentNotificationByStaff,
+  respondToGuardianInquiry,
   updateGuardianLinkScopes,
   updateGuardianLinkVerification,
+  updateOwnParentProfile,
 } from '../services/parentService.js';
 import {
   attendanceQuerySchema,
   createGuardianLinkSchema,
+  createInquirySchema,
   guardianLinksListQuerySchema,
+  inquiriesQuerySchema,
   notificationsQuerySchema,
   objectIdSchema,
   provisionParentSchema,
+  publishParentNotificationSchema,
+  respondInquirySchema,
   resultsQuerySchema,
   scopesPatchSchema,
+  updateParentProfileSchema,
   verifyGuardianLinkSchema,
 } from '../validators.js';
 
@@ -306,6 +317,103 @@ export async function handleUpdateLinkScopes(req: Request, res: Response, next: 
     const patch = scopesPatchSchema.parse(req.body);
     const data = await updateGuardianLinkScopes(actorFrom(res), linkId, patch);
     res.json({ data });
+  } catch (error) {
+    handleServiceError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Update the authenticated guardian's own contact preferences without touching any student records.
+ * Inputs: Express Request (validated updateParentProfileSchema body), Response, NextFunction.
+ * Outputs: JSON envelope with updated ParentProfile summary.
+ * Side Effects: Updates ParentProfile via parentService.
+ */
+export async function handleUpdateOwnProfile(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const patch = updateParentProfileSchema.parse(req.body);
+    const data = await updateOwnParentProfile(parentProfileFrom(res), patch);
+    res.json({ data });
+  } catch (error) {
+    handleServiceError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: List inquiries and PTM requests submitted by the authenticated guardian for verified children.
+ * Inputs: Express Request (status and studentId query filters), Response, NextFunction.
+ * Outputs: JSON envelope with inquiry list.
+ * Side Effects: Queries GuardianInquiry via parentService.
+ */
+export async function handleListParentInquiries(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const query = inquiriesQuerySchema.parse(req.query);
+    const items = await listParentInquiries(parentProfileFrom(res), guardianLinksFrom(res), query);
+    res.json({ data: { items } });
+  } catch (error) {
+    handleServiceError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Submit a new guardian inquiry or PTM request for a verified linked child.
+ * Inputs: Express Request (validated createInquirySchema body), Response, NextFunction.
+ * Outputs: HTTP 201 JSON envelope with created inquiry summary.
+ * Side Effects: Inserts GuardianInquiry document via parentService.
+ */
+export async function handleCreateParentInquiry(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const input = createInquirySchema.parse(req.body);
+    const data = await createParentInquiry(parentProfileFrom(res), guardianLinksFrom(res), input);
+    res.status(201).json({ data });
+  } catch (error) {
+    handleServiceError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: List guardian inquiries within the acting staff member's authorized department or class scope.
+ * Inputs: Express Request (optional status query filter), Response, NextFunction.
+ * Outputs: JSON envelope with scoped guardian inquiries.
+ * Side Effects: Queries GuardianInquiry via parentService.
+ */
+export async function handleListScopedInquiries(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const query = inquiriesQuerySchema.parse(req.query);
+    const items = await listScopedGuardianInquiries(actorFrom(res), query.status);
+    res.json({ data: { items } });
+  } catch (error) {
+    handleServiceError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Record a staff response to a guardian inquiry within scope and audit the action.
+ * Inputs: Express Request (inquiryId param and validated respondInquirySchema body), Response, NextFunction.
+ * Outputs: JSON envelope with updated inquiry response summary.
+ * Side Effects: Updates GuardianInquiry and inserts AuditLog via parentService.
+ */
+export async function handleRespondInquiry(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const inquiryId = objectIdSchema.parse(req.params.inquiryId);
+    const input = respondInquirySchema.parse(req.body);
+    const data = await respondToGuardianInquiry(actorFrom(res), inquiryId, input);
+    res.json({ data });
+  } catch (error) {
+    handleServiceError(error, res, next);
+  }
+}
+
+/**
+ * Purpose: Publish a ParentNotification from authorized staff to a student's verified guardians or college-wide parents.
+ * Inputs: Express Request (validated publishParentNotificationSchema body), Response, NextFunction.
+ * Outputs: HTTP 201 JSON envelope with created notification summary.
+ * Side Effects: Inserts ParentNotification and AuditLog via parentService.
+ */
+export async function handlePublishParentNotification(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const input = publishParentNotificationSchema.parse(req.body);
+    const data = await publishParentNotificationByStaff(actorFrom(res), input);
+    res.status(201).json({ data });
   } catch (error) {
     handleServiceError(error, res, next);
   }
