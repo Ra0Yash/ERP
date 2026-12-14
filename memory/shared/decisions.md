@@ -25,6 +25,13 @@
 - The repository root `package-lock.json` is the shared dependency resolution for every team member. Avoid per-module lockfiles and conflicting versions of a package used by multiple workspaces; review resolved versions with `npm ls`. Dependency/version changes require user approval and must update the owning manifest(s) and root lockfile together.
 - Keep reviewable work continuously visible: commit and push each meaningful logical chunk promptly, keeping the feature PR current for Claude and team review rather than waiting until session end. At session end, ensure every agent-authored change has been synced to the authorized remote feature/module branch. Inspect the remote first, stage only task-owned files, avoid force-pushes, verify the resulting head, and report commit hashes and PR. Never push feature work directly to `main`; if Git/remote access is unavailable, report that work is not synced.
 
+## Accepted UI/UX Design System (2026-12-14)
+
+- **Swiss Academic Design System:** All six ERP portals must follow one shared visual identity inspired by Swiss International Typographic Style (`docs/UI_DESIGN_SYSTEM.md` and `AGENTS.md`).
+- **Core tokens:** Warm paper `#F6F5F0`, Ink black `#171717`, Academic red `#B83232` (sparingly for primary actions/active indicators/emphasis), Grid grey `#D9D8D2`, White `#FFFFFF`; `Inter` / `IBM Plex Sans` with `tabular-nums`.
+- **Shared application shell & primitives:** Extract reusable `PortalShell` (fixed left nav + sticky topbar with integrated portal switcher) and UI primitives under `shared/components/` with centralized CSS tokens in `apps/web/src/styles.css`.
+- **Reference rollout:** Build `modules/shivank-admin` as the reference implementation first, review desktop/mobile layouts, then roll out to `dev-student`, `saurabh-library`, `shivank-parent`, `nishta-exam`, and `yash-finance`. No new UI dependencies without approval; no backend/DB edits during UI refactors.
+
 ## Open policy/workflow questions
 
 - Does IT Cell have full Super Admin authority, or account/system administration only?

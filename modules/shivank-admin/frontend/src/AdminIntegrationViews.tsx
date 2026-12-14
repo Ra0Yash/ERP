@@ -1,4 +1,16 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  DialogModal,
+  EmptyState,
+  FilterToolbar,
+  FormField,
+  InlineNotice,
+  PageHeader,
+  SectionBlock,
+  StatStrip,
+  StatusBadge,
+  SwissIcon,
+} from '../../../../shared/components/src';
 
 type GatepassRow = {
   id: string;
@@ -174,19 +186,17 @@ export function GatePassesView({
 
   return (
     <>
-      <div className="page-heading">
-        <div>
-          <div className="eyebrow">COLLEGE ADMINISTRATION</div>
-          <h1 className="page-title">Gate passes</h1>
-          <p className="page-subtitle">Monitor and decide student gate-pass requests within your authorized scope.</p>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="CAMPUS OPERATIONS"
+        title="Gate passes"
+        subtitle="Monitor and decide student gate-pass requests within your authorized scope."
+      />
 
-      {error && <div className="notice-banner warn">{error}</div>}
+      {error && <InlineNotice tone="warning">{error}</InlineNotice>}
 
-      <section className="panel table-panel">
-        <div className="toolbar">
-          <div className="toolbar-left">
+      <SectionBlock title="Gate-pass registry" caption="Audited decisions synced with Student Portal" flushBody>
+        <FilterToolbar
+          left={
             <select
               className="input select-input"
               aria-label="Filter gate-pass status"
@@ -198,18 +208,16 @@ export function GatePassesView({
               <option value="approved">Approved</option>
               <option value="rejected">Rejected</option>
             </select>
-          </div>
-          <div className="toolbar-right">
-            <span style={{ fontSize: 10, color: '#8c98a8' }}>{filtered.length} request(s)</span>
-          </div>
-        </div>
+          }
+          right={<span className="secondary-text tabular-nums">{filtered.length} request(s)</span>}
+        />
 
         <div className="table-wrap">
           <table className="data-table">
             <thead>
               <tr>
                 <th>Student</th>
-                <th>Type & Destination</th>
+                <th>Type &amp; Destination</th>
                 <th>Schedule</th>
                 <th>Status</th>
                 <th>Remarks</th>
@@ -221,19 +229,17 @@ export function GatePassesView({
                 <tr key={row.id}>
                   <td>
                     <div className="primary-text">{row.studentName}</div>
-                    <div className="secondary-text">
+                    <div className="secondary-text tabular-nums">
                       {row.studentRollNumber} · {row.studentClassId}
                     </div>
                   </td>
                   <td>
-                    <div className="primary-text">{row.passType.replaceAll('_', ' ')} → {row.destination}</div>
+                    <div className="primary-text">{row.passType.replaceAll('_', ' ')} — {row.destination}</div>
                     <div className="secondary-text">{row.reason}</div>
                   </td>
                   <td>{shortDate(row.outDate)} – {shortDate(row.returnDate)}</td>
                   <td>
-                    <span className={`status-pill ${row.status === 'pending' ? 'pending' : row.status === 'rejected' ? 'inactive' : ''}`}>
-                      {row.status}
-                    </span>
+                    <StatusBadge status={row.status} />
                   </td>
                   <td>{row.remarks || '—'}</td>
                   <td>
@@ -241,7 +247,7 @@ export function GatePassesView({
                       <div style={{ display: 'flex', gap: 6 }}>
                         <button
                           type="button"
-                          className="btn btn-primary"
+                          className="btn btn-primary btn-sm"
                           onClick={() => {
                             setDecisionTarget({ row, decision: 'approved' });
                             setRemarks('');
@@ -251,7 +257,7 @@ export function GatePassesView({
                         </button>
                         <button
                           type="button"
-                          className="btn"
+                          className="btn btn-sm"
                           onClick={() => {
                             setDecisionTarget({ row, decision: 'rejected' });
                             setRemarks('');
@@ -261,50 +267,46 @@ export function GatePassesView({
                         </button>
                       </div>
                     ) : (
-                      'Decided'
+                      <span className="secondary-text">Decided</span>
                     )}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {loading && <div className="empty-state">Loading gate-pass requests…</div>}
-          {!loading && filtered.length === 0 && <div className="empty-state">No gate-pass requests found for these filters.</div>}
+          {loading && <EmptyState message="Loading gate-pass requests…" />}
+          {!loading && filtered.length === 0 && (
+            <EmptyState message="No gate-pass requests match these filters." />
+          )}
         </div>
-      </section>
+      </SectionBlock>
 
       {decisionTarget && (
-        <div className="modal-backdrop" onClick={() => setDecisionTarget(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <div className="modal-title">
-                {decisionTarget.decision === 'approved' ? 'Approve Gate Pass' : 'Reject Gate Pass'}
-              </div>
-              <button type="button" className="close-btn" onClick={() => setDecisionTarget(null)}>✕</button>
+        <DialogModal
+          title={decisionTarget.decision === 'approved' ? 'Approve gate pass' : 'Reject gate pass'}
+          onClose={() => setDecisionTarget(null)}
+        >
+          <form onSubmit={submitDecision} style={{ display: 'grid', gap: 14 }}>
+            <InlineNotice tone={decisionTarget.decision === 'rejected' ? 'warning' : 'info'}>
+              {decisionTarget.row.studentName} ({decisionTarget.row.studentRollNumber}) — {decisionTarget.row.destination}
+            </InlineNotice>
+            <FormField label="Remarks (optional)">
+              <input
+                className="input"
+                value={remarks}
+                onChange={(e) => setRemarks(e.target.value)}
+                maxLength={300}
+                placeholder="Add verification or gate security note"
+              />
+            </FormField>
+            <div className="modal-actions">
+              <button type="button" className="btn" onClick={() => setDecisionTarget(null)}>Cancel</button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>
+                {busy ? 'Saving…' : decisionTarget.decision === 'approved' ? 'Confirm approval' : 'Confirm rejection'}
+              </button>
             </div>
-            <form onSubmit={submitDecision} style={{ display: 'grid', gap: 12 }}>
-              <div className="notice-banner">
-                {decisionTarget.row.studentName} ({decisionTarget.row.studentRollNumber}) — {decisionTarget.row.destination}
-              </div>
-              <div className="field">
-                <label>Remarks (optional)</label>
-                <input
-                  className="input"
-                  value={remarks}
-                  onChange={(e) => setRemarks(e.target.value)}
-                  maxLength={300}
-                  placeholder="Add verification or gate security note"
-                />
-              </div>
-              <div className="modal-actions">
-                <button type="button" className="btn" onClick={() => setDecisionTarget(null)}>Cancel</button>
-                <button type="submit" className="btn btn-primary" disabled={busy}>
-                  {busy ? 'Saving…' : decisionTarget.decision === 'approved' ? 'Confirm Approval' : 'Confirm Rejection'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+          </form>
+        </DialogModal>
       )}
     </>
   );
@@ -396,155 +398,136 @@ export function AdminNotificationsView({
 
   return (
     <>
-      <div className="page-heading">
-        <div>
-          <div className="eyebrow">COLLEGE ADMINISTRATION</div>
-          <h1 className="page-title">Notifications</h1>
-          <p className="page-subtitle">Publish in-app announcements to Student and Parent portals (external SMS/WhatsApp providers remain unconfigured).</p>
-        </div>
-        <div className="heading-actions">
+      <PageHeader
+        eyebrow="INSTITUTIONAL COMMUNICATIONS"
+        title="Notifications"
+        subtitle="Publish in-app announcements to Student and Parent portals (external SMS/WhatsApp providers remain unconfigured)."
+        actions={
           <button type="button" className="btn btn-primary" onClick={() => setModalOpen(true)}>
-            ＋ &nbsp;Publish Notice
+            <SwissIcon name="plus" size={14} />
+            Publish notice
           </button>
+        }
+      />
+
+      {error && <InlineNotice tone="warning">{error}</InlineNotice>}
+
+      <div className="swiss-grid-12">
+        <div className="col-6">
+          <SectionBlock title="Student Portal announcements" caption="Scoped by college, department, or class">
+            {!data ? (
+              <EmptyState message="Loading announcements…" />
+            ) : data.announcements.length === 0 ? (
+              <EmptyState message="No announcements published yet." />
+            ) : (
+              <div className="notifications">
+                {data.announcements.map((item) => (
+                  <div key={item.id} className={`notice ${item.tone === 'warning' ? 'warning' : ''}`}>
+                    <div className="notice-mark" aria-hidden="true">
+                      <SwissIcon name={item.tone === 'warning' ? 'alert' : 'info'} size={13} />
+                    </div>
+                    <div>
+                      <div className="notice-title">{item.title}</div>
+                      <div className="notice-copy">{item.message}</div>
+                      <div className="secondary-text tabular-nums">
+                        {item.audienceScope}{item.classId ? ` (${item.classId})` : ''} · {item.category} · {shortDate(item.publishedAt)}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </SectionBlock>
         </div>
-      </div>
 
-      {error && <div className="notice-banner warn">{error}</div>}
-
-      <div className="lower-grid">
-        <section className="panel">
-          <div className="panel-heading">
-            <div>
-              <div className="panel-title">Student Portal Announcements</div>
-              <div className="panel-caption">Scoped by college, department, or class</div>
-            </div>
-          </div>
-          {!data ? (
-            <div className="empty-state">Loading announcements…</div>
-          ) : data.announcements.length === 0 ? (
-            <div className="empty-state">No announcements published yet.</div>
-          ) : (
-            <div className="notifications">
-              {data.announcements.map((item) => (
-                <div key={item.id} className="notice">
-                  <div className="notice-mark">{item.tone === 'warning' ? '!' : 'i'}</div>
-                  <div>
-                    <div className="notice-title">{item.title}</div>
-                    <div className="notice-copy">{item.message}</div>
-                    <div className="secondary-text">
-                      {item.audienceScope}{item.classId ? ` (${item.classId})` : ''} · {item.category} · {shortDate(item.publishedAt)}
+        <div className="col-6">
+          <SectionBlock title="Parent Portal notices" caption="Delivered to verified guardian portals">
+            {!data ? (
+              <EmptyState message="Loading parent notices…" />
+            ) : data.parentNotices.length === 0 ? (
+              <EmptyState message="No parent notices published yet." />
+            ) : (
+              <div className="notifications">
+                {data.parentNotices.map((item) => (
+                  <div key={item.id} className={`notice ${item.tone === 'warning' ? 'warning' : ''}`}>
+                    <div className="notice-mark" aria-hidden="true">
+                      <SwissIcon name={item.tone === 'warning' ? 'alert' : 'info'} size={13} />
+                    </div>
+                    <div>
+                      <div className="notice-title">{item.title}</div>
+                      <div className="notice-copy">{item.message}</div>
+                      <div className="secondary-text tabular-nums">
+                        {item.studentId ? `Student ${item.studentId}` : 'College-wide'} · {item.category} · {shortDate(item.publishedAt)}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="panel">
-          <div className="panel-heading">
-            <div>
-              <div className="panel-title">Parent Portal Notices</div>
-              <div className="panel-caption">Delivered to verified guardian portals</div>
-            </div>
-          </div>
-          {!data ? (
-            <div className="empty-state">Loading parent notices…</div>
-          ) : data.parentNotices.length === 0 ? (
-            <div className="empty-state">No parent notices published yet.</div>
-          ) : (
-            <div className="notifications">
-              {data.parentNotices.map((item) => (
-                <div key={item.id} className="notice">
-                  <div className="notice-mark">{item.tone === 'warning' ? '!' : 'i'}</div>
-                  <div>
-                    <div className="notice-title">{item.title}</div>
-                    <div className="notice-copy">{item.message}</div>
-                    <div className="secondary-text">
-                      {item.studentId ? `Student ${item.studentId}` : 'College-wide'} · {item.category} · {shortDate(item.publishedAt)}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+                ))}
+              </div>
+            )}
+          </SectionBlock>
+        </div>
       </div>
 
       {modalOpen && (
-        <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <div className="modal-title">Publish Announcement</div>
-              <button type="button" className="close-btn" onClick={() => setModalOpen(false)}>✕</button>
+        <DialogModal title="Publish announcement" onClose={() => setModalOpen(false)}>
+          <form onSubmit={handlePublish} style={{ display: 'grid', gap: 14 }}>
+            <div className="form-grid">
+              <FormField label="Target portals">
+                <select className="input" value={targetChannel} onChange={(e) => setTargetChannel(e.target.value as typeof targetChannel)}>
+                  <option value="both">Both Students &amp; Parents</option>
+                  <option value="students">Students Only</option>
+                  <option value="parents">Parents Only</option>
+                </select>
+              </FormField>
+              <FormField label="Audience scope">
+                <select className="input" value={audienceScope} onChange={(e) => setAudienceScope(e.target.value as typeof audienceScope)}>
+                  <option value="all">College-wide</option>
+                  <option value="department">Department</option>
+                  <option value="class">Specific Class</option>
+                </select>
+              </FormField>
+              {audienceScope === 'department' && (
+                <FormField label="Department">
+                  <select className="input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} required>
+                    <option value="">Select department</option>
+                    {departments.map((d) => (
+                      <option key={d._id} value={d._id}>{d.name} ({d.code})</option>
+                    ))}
+                  </select>
+                </FormField>
+              )}
+              {audienceScope === 'class' && (
+                <FormField label="Class ID">
+                  <input className="input" value={classId} onChange={(e) => setClassId(e.target.value.toUpperCase())} required placeholder="e.g. CSE-6A" />
+                </FormField>
+              )}
+              <FormField label="Category">
+                <select className="input" value={category} onChange={(e) => setCategory(e.target.value as typeof category)}>
+                  <option value="general">General</option>
+                  <option value="academic">Academic</option>
+                  <option value="exam">Examination</option>
+                  <option value="campus">Campus</option>
+                </select>
+              </FormField>
+              <FormField label="Tone">
+                <select className="input" value={tone} onChange={(e) => setTone(e.target.value as typeof tone)}>
+                  <option value="info">Info</option>
+                  <option value="warning">Warning</option>
+                </select>
+              </FormField>
             </div>
-            <form onSubmit={handlePublish} style={{ display: 'grid', gap: 12 }}>
-              <div className="form-grid">
-                <div className="field">
-                  <label>Target Portals</label>
-                  <select className="input" value={targetChannel} onChange={(e) => setTargetChannel(e.target.value as typeof targetChannel)}>
-                    <option value="both">Both Students & Parents</option>
-                    <option value="students">Students Only</option>
-                    <option value="parents">Parents Only</option>
-                  </select>
-                </div>
-                <div className="field">
-                  <label>Audience Scope</label>
-                  <select className="input" value={audienceScope} onChange={(e) => setAudienceScope(e.target.value as typeof audienceScope)}>
-                    <option value="all">College-wide</option>
-                    <option value="department">Department</option>
-                    <option value="class">Specific Class</option>
-                  </select>
-                </div>
-                {audienceScope === 'department' && (
-                  <div className="field">
-                    <label>Department</label>
-                    <select className="input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} required>
-                      <option value="">Select department</option>
-                      {departments.map((d) => (
-                        <option key={d._id} value={d._id}>{d.name} ({d.code})</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                {audienceScope === 'class' && (
-                  <div className="field">
-                    <label>Class ID</label>
-                    <input className="input" value={classId} onChange={(e) => setClassId(e.target.value.toUpperCase())} required placeholder="e.g. CSE-6A" />
-                  </div>
-                )}
-                <div className="field">
-                  <label>Category</label>
-                  <select className="input" value={category} onChange={(e) => setCategory(e.target.value as typeof category)}>
-                    <option value="general">General</option>
-                    <option value="academic">Academic</option>
-                    <option value="exam">Examination</option>
-                    <option value="campus">Campus</option>
-                  </select>
-                </div>
-                <div className="field">
-                  <label>Tone</label>
-                  <select className="input" value={tone} onChange={(e) => setTone(e.target.value as typeof tone)}>
-                    <option value="info">Info</option>
-                    <option value="warning">Warning</option>
-                  </select>
-                </div>
-              </div>
-              <div className="field">
-                <label>Title</label>
-                <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} required minLength={4} maxLength={160} />
-              </div>
-              <div className="field">
-                <label>Message</label>
-                <textarea className="input" rows={4} style={{ height: 'auto', padding: 10 }} value={message} onChange={(e) => setMessage(e.target.value)} required minLength={8} maxLength={800} />
-              </div>
-              <div className="modal-actions">
-                <button type="button" className="btn" onClick={() => setModalOpen(false)}>Cancel</button>
-                <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Publishing…' : 'Publish'}</button>
-              </div>
-            </form>
-          </div>
-        </div>
+            <FormField label="Title">
+              <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} required minLength={4} maxLength={160} />
+            </FormField>
+            <FormField label="Message">
+              <textarea className="input" rows={4} value={message} onChange={(e) => setMessage(e.target.value)} required minLength={8} maxLength={800} />
+            </FormField>
+            <div className="modal-actions">
+              <button type="button" className="btn" onClick={() => setModalOpen(false)}>Cancel</button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Publishing…' : 'Publish'}</button>
+            </div>
+          </form>
+        </DialogModal>
       )}
     </>
   );
@@ -577,58 +560,57 @@ export function AdminReportsView({ csrf, refresh }: { csrf: string; refresh: num
 
   return (
     <>
-      <div className="page-heading">
-        <div>
-          <div className="eyebrow">COLLEGE ADMINISTRATION</div>
-          <h1 className="page-title">Reports</h1>
-          <p className="page-subtitle">Scoped operational metrics from connected modules.</p>
-        </div>
-        <div className="heading-actions">
+      <PageHeader
+        eyebrow="INSTITUTIONAL ANALYTICS"
+        title="Reports"
+        subtitle="Scoped operational metrics from connected modules."
+        actions={
           <button type="button" className="btn" onClick={() => window.print()}>
-            ↧ &nbsp;Print Report
+            <SwissIcon name="download" size={14} />
+            Print report
           </button>
-        </div>
-      </div>
+        }
+      />
 
-      {error && <div className="notice-banner warn">{error}</div>}
-      {!data && !error && <section className="panel"><div className="empty-state">Generating administrative report…</div></section>}
+      {error && <InlineNotice tone="warning">{error}</InlineNotice>}
+      {!data && !error && (
+        <SectionBlock title="Operational summary">
+          <EmptyState message="Generating administrative report…" />
+        </SectionBlock>
+      )}
 
       {data && (
         <>
-          <div className="metric-grid">
-            <article className="metric-card">
-              <div className="metric-top"><span className="metric-label">Enrolled Student Profiles</span></div>
-              <div className="metric-number">{data.metrics.enrolledStudentProfiles}</div>
-              <div className="metric-foot">Active accounts in scope: {data.metrics.activeAccounts}</div>
-            </article>
-            <article className="metric-card">
-              <div className="metric-top"><span className="metric-label">Verified Guardian Links</span></div>
-              <div className="metric-number">{data.metrics.verifiedGuardianLinks}</div>
-              <div className="metric-foot">{data.metrics.pendingGuardianLinks} pending verification</div>
-            </article>
-            <article className="metric-card">
-              <div className="metric-top"><span className="metric-label">Scoped Attendance Rate</span></div>
-              <div className="metric-number">
-                {data.metrics.attendanceRatePercent !== null ? `${data.metrics.attendanceRatePercent}%` : '—'}
-              </div>
-              <div className="metric-foot">{data.metrics.courseOfferings} active course offerings</div>
-            </article>
-            <article className="metric-card">
-              <div className="metric-top"><span className="metric-label">Gate Passes & Audit (30d)</span></div>
-              <div className="metric-number">{data.metrics.pendingGatepasses} pending</div>
-              <div className="metric-foot">
-                {data.metrics.approvedGatepasses} approved · {data.metrics.auditEventsLast30d} audit events
-              </div>
-            </article>
-          </div>
+          <StatStrip
+            items={[
+              {
+                label: 'Enrolled Student Profiles',
+                value: data.metrics.enrolledStudentProfiles.toLocaleString(),
+                note: `Active accounts in scope: ${data.metrics.activeAccounts}`,
+              },
+              {
+                label: 'Verified Guardian Links',
+                value: data.metrics.verifiedGuardianLinks.toLocaleString(),
+                note: `${data.metrics.pendingGuardianLinks} pending verification`,
+              },
+              {
+                label: 'Scoped Attendance Rate',
+                value: data.metrics.attendanceRatePercent !== null ? `${data.metrics.attendanceRatePercent}%` : '—',
+                note: `${data.metrics.courseOfferings} active course offerings`,
+              },
+              {
+                label: 'Gate Passes & Audit (30d)',
+                value: `${data.metrics.pendingGatepasses} pending`,
+                note: `${data.metrics.approvedGatepasses} approved · ${data.metrics.auditEventsLast30d} audit events`,
+              },
+            ]}
+          />
 
-          <section className="panel" style={{ marginTop: 15 }}>
-            <div className="panel-heading">
-              <div>
-                <div className="panel-title">Module Integration Status</div>
-                <div className="panel-caption">Scope: {data.scope.replaceAll('_', ' ')}</div>
-              </div>
-            </div>
+          <SectionBlock
+            title="Module integration status"
+            caption={`Scope: ${data.scope.replaceAll('_', ' ')}`}
+            flushBody
+          >
             <div className="table-wrap">
               <table className="data-table">
                 <thead>
@@ -643,9 +625,7 @@ export function AdminReportsView({ csrf, refresh }: { csrf: string; refresh: num
                     <tr key={entry.module}>
                       <td className="primary-text">{entry.module}</td>
                       <td>
-                        <span className={`status-pill ${entry.status === 'connected' ? '' : 'pending'}`}>
-                          {entry.status}
-                        </span>
+                        <StatusBadge status={entry.status} />
                       </td>
                       <td>{entry.note}</td>
                     </tr>
@@ -653,7 +633,7 @@ export function AdminReportsView({ csrf, refresh }: { csrf: string; refresh: num
                 </tbody>
               </table>
             </div>
-          </section>
+          </SectionBlock>
         </>
       )}
     </>

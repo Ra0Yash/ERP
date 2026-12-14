@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { SwissIcon } from '../../../../../shared/components/src';
 import {
   formatShortDate,
   studentRequest,
@@ -549,7 +550,7 @@ export function AttendanceTimetableView({
             <div className="notifications">
               {filteredHolidays.map((h) => (
                 <div key={h.id} className="notice">
-                  <div className="notice-mark" style={{ background: '#e9f7f3', color: '#178f73' }}>★</div>
+                  <div className="notice-mark" aria-hidden="true"><SwissIcon name="calendar" size={13} /></div>
                   <div>
                     <div className="notice-title">{h.title}</div>
                     <div className="notice-copy">{h.description || 'Campus holiday'}</div>

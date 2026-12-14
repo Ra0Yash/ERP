@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
+  EmptyState,
+  FormField,
+  InlineNotice,
+  PortalShell,
+  SectionBlock,
+  SwissAuthCard,
+  type NavGroupSpec,
+  type PortalSwitchOption,
+  type SwissIconName,
+} from '../../../../shared/components/src';
+import {
   parentRequest,
   type CurrentActor,
   type ParentContextData,
@@ -35,44 +46,26 @@ type ParentSection =
 
 const MENU_ITEMS: Array<{
   section: ParentSection;
-  icon: string;
+  icon: SwissIconName;
   group: 'ward' | 'records' | 'account';
 }> = [
-  { section: 'All Wards', icon: '▦', group: 'ward' },
-  { section: 'Overview', icon: '⌂', group: 'ward' },
-  { section: 'Attendance', icon: '◷', group: 'ward' },
-  { section: 'Academic Progress', icon: '▤', group: 'ward' },
-  { section: 'Published Results', icon: '✎', group: 'records' },
-  { section: 'Fee Status', icon: '₹', group: 'records' },
-  { section: 'Library Summary', icon: '▣', group: 'records' },
-  { section: 'Notifications', icon: '♧', group: 'account' },
-  { section: 'Inquiries & PTM', icon: '✎', group: 'account' },
-  { section: 'Guardian Links', icon: '♙', group: 'account' },
-  { section: 'Contact Preferences', icon: '⚙', group: 'account' },
+  { section: 'All Wards', icon: 'users', group: 'ward' },
+  { section: 'Overview', icon: 'home', group: 'ward' },
+  { section: 'Attendance', icon: 'clock', group: 'ward' },
+  { section: 'Academic Progress', icon: 'academics', group: 'ward' },
+  { section: 'Published Results', icon: 'exam', group: 'records' },
+  { section: 'Fee Status', icon: 'finance', group: 'records' },
+  { section: 'Library Summary', icon: 'faculty', group: 'records' },
+  { section: 'Notifications', icon: 'bell', group: 'account' },
+  { section: 'Inquiries & PTM', icon: 'report', group: 'account' },
+  { section: 'Guardian Links', icon: 'audit', group: 'account' },
+  { section: 'Contact Preferences', icon: 'settings', group: 'account' },
 ];
 
 const GUARDIAN_MANAGER_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR']);
 
 /**
- * Purpose: Render the CampusOS Parent Portal sidebar brand mark.
- * Inputs: None.
- * Outputs: Brand JSX element.
- * Side Effects: None.
- */
-function ParentBrand() {
-  return (
-    <div className="brand">
-      <div className="brand-mark">P</div>
-      <div>
-        <div className="brand-name">CampusOS</div>
-        <div className="brand-sub">Parent Portal</div>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Purpose: Compute 1-2 uppercase initials from a user display name for avatar chips.
+ * Purpose: Compute 1-2 uppercase initials from a user display name for child switcher chips.
  * Inputs: Full name string.
  * Outputs: Initials string.
  * Side Effects: None.
@@ -88,7 +81,7 @@ function initials(name: string): string {
 /**
  * Purpose: Render a mandatory password-change form when a newly provisioned parent signs in with a temporary password.
  * Inputs: CSRF token, onChanged callback, and onSignOut callback.
- * Outputs: Password change screen JSX.
+ * Outputs: Password change screen JSX wrapped in SwissAuthCard.
  * Side Effects: Submits POST /api/auth/change-password.
  */
 function ParentPasswordChange({
@@ -134,43 +127,43 @@ function ParentPasswordChange({
   }
 
   return (
-    <div className="login-wrap">
-      <div className="login-card">
-        <ParentBrand />
-        <h1>Set a new password</h1>
-        <p>Replace your temporary guardian password before viewing your ward’s portal.</p>
-        <form className="login-form" onSubmit={handleSubmit}>
-          <div className="field">
-            <label>Temporary password</label>
-            <input className="input" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
-          </div>
-          <div className="field">
-            <label>New password</label>
-            <input className="input" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
-            <span className="helper">Use at least 12 characters with upper- and lower-case letters and a number.</span>
-          </div>
-          <div className="field">
-            <label>Confirm new password</label>
-            <input className="input" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />
-          </div>
-          {error && <div className="login-error" role="alert">{error}</div>}
-          <button type="submit" className="btn btn-primary" disabled={saving}>
-            {saving ? 'Updating…' : 'Update password'}
-          </button>
-          <button type="button" className="btn" onClick={onSignOut}>Sign out</button>
-        </form>
-      </div>
-    </div>
+    <SwissAuthCard portalLabel="Parent Portal" mark="P">
+      <h1>Set a new password</h1>
+      <p>Replace your temporary guardian password before viewing your ward’s portal.</p>
+      <form className="login-form" onSubmit={handleSubmit}>
+        <FormField label="Temporary password">
+          <input className="input" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
+        </FormField>
+        <FormField label="New password">
+          <input className="input" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+          <span className="helper">Use at least 12 characters with upper- and lower-case letters and a number.</span>
+        </FormField>
+        <FormField label="Confirm new password">
+          <input className="input" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />
+        </FormField>
+        {error && <div className="login-error" role="alert">{error}</div>}
+        <button type="submit" className="btn btn-primary" disabled={saving}>
+          {saving ? 'Updating…' : 'Update password'}
+        </button>
+        <button type="button" className="btn" onClick={onSignOut}>Sign out</button>
+      </form>
+    </SwissAuthCard>
   );
 }
 
 /**
- * Purpose: Main Parent Portal shell supporting read-only multi-child guardian views and authorized staff guardian-link verification.
- * Inputs: Optional onSwitchToAdmin callback when launched by administrative staff.
+ * Purpose: Main Parent Portal shell supporting read-only multi-child guardian views and authorized staff guardian-link verification on the Swiss Academic Design System.
+ * Inputs: Optional onSwitchToAdmin callback and optional portalSwitcher options for topbar integration.
  * Outputs: Full Parent Portal React UI.
  * Side Effects: Manages session auth, CSRF token, selected ward state, and API queries.
  */
-export default function ParentPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: () => void }) {
+export default function ParentPortal({
+  onSwitchToAdmin,
+  portalSwitcher,
+}: {
+  onSwitchToAdmin?: () => void;
+  portalSwitcher?: PortalSwitchOption[];
+}) {
   const [csrf, setCsrf] = useState('');
   const [actor, setActor] = useState<CurrentActor | null>(null);
   const [context, setContext] = useState<ParentContextData | null>(null);
@@ -184,7 +177,6 @@ export default function ParentPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: ()
   const [section, setSection] = useState<ParentSection>('Overview');
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [query, setQuery] = useState('');
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [refresh, setRefresh] = useState(0);
 
   const refreshSession = useCallback(async () => {
@@ -241,6 +233,7 @@ export default function ParentPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: ()
       });
       setPassword('');
       await refreshSession();
+      window.dispatchEvent(new Event('campusos:auth-changed'));
     } catch (cause) {
       setLoginError(cause instanceof Error ? cause.message : 'Sign in failed.');
     }
@@ -259,42 +252,35 @@ export default function ParentPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: ()
       setActor(null);
       setContext(null);
       setSection('Overview');
+      window.dispatchEvent(new Event('campusos:auth-changed'));
     }
   }
 
   if (loadingSession) {
     return (
-      <div className="login-wrap">
-        <div className="login-card">
-          <ParentBrand />
-          <p>Checking your secure guardian session…</p>
-        </div>
-      </div>
+      <SwissAuthCard portalLabel="Parent Portal" mark="P">
+        <p>Checking your secure guardian session…</p>
+      </SwissAuthCard>
     );
   }
 
   if (!actor) {
     return (
-      <div className="login-wrap">
-        <div className="login-card">
-          <ParentBrand />
-          <h1>Parent & Guardian Sign In</h1>
-          <p>Sign in with your verified guardian login ID to view your ward’s academic progress, attendance, results, and fee status.</p>
-          <form className="login-form" onSubmit={handleLogin}>
-            <div className="field">
-              <label htmlFor="parent-loginId">Login ID</label>
-              <input id="parent-loginId" className="input" autoComplete="username" value={loginId} onChange={(e) => setLoginId(e.target.value)} required />
-            </div>
-            <div className="field">
-              <label htmlFor="parent-password">Password</label>
-              <input id="parent-password" className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-            </div>
-            {loginError && <div className="login-error" role="alert">{loginError}</div>}
-            <button type="submit" className="btn btn-primary">Sign in securely</button>
-          </form>
-          <div className="helper">Guardian accounts are provisioned and verified by college administration or your ward’s Class Mentor.</div>
-        </div>
-      </div>
+      <SwissAuthCard portalLabel="Parent Portal" mark="P">
+        <h1>Parent &amp; Guardian Sign In</h1>
+        <p>Sign in with your verified guardian login ID to view your ward’s academic progress, attendance, results, and fee status.</p>
+        <form className="login-form" onSubmit={handleLogin}>
+          <FormField label="Login ID">
+            <input id="parent-loginId" className="input" autoComplete="username" value={loginId} onChange={(e) => setLoginId(e.target.value)} required />
+          </FormField>
+          <FormField label="Password">
+            <input id="parent-password" className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          </FormField>
+          {loginError && <div className="login-error" role="alert">{loginError}</div>}
+          <button type="submit" className="btn btn-primary">Sign in securely</button>
+        </form>
+        <div className="helper">Guardian accounts are provisioned and verified by college administration or your ward’s Class Mentor.</div>
+      </SwissAuthCard>
     );
   }
 
@@ -306,277 +292,187 @@ export default function ParentPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: ()
   const isStaffManager = actor.assignments.some((a) => GUARDIAN_MANAGER_ROLES.has(a.role));
 
   if (!isParent && isStaffManager) {
+    const staffNavGroups: NavGroupSpec[] = [
+      {
+        label: 'Administration',
+        items: [{ id: 'Guardian Links', label: 'Guardian Links', icon: 'audit' }],
+      },
+    ];
+
+    const fallbackSwitcher: PortalSwitchOption[] | undefined =
+      portalSwitcher ??
+      (onSwitchToAdmin ? [{ id: 'admin', label: 'Admin Console', onClick: onSwitchToAdmin }] : undefined);
+
     return (
-      <div className="app-shell">
-        <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
-          <ParentBrand />
-          <div className="nav-label">Administration</div>
-          <nav className="nav-list">
-            <button type="button" className="nav-item active">
-              <span className="nav-icon" aria-hidden="true">♙</span>
-              Guardian Links
-            </button>
-          </nav>
-          <div className="sidebar-bottom">
-            {onSwitchToAdmin && (
-              <button type="button" className="btn" style={{ width: '100%', marginBottom: 10 }} onClick={onSwitchToAdmin}>
-                ← Admin Console
-              </button>
-            )}
-            <div className="campus-chip">
-              <div className="campus-avatar">✦</div>
-              <div>
-                <div className="campus-title">{actor.displayName}</div>
-                <div className="campus-caption">Guardian Verification</div>
-              </div>
-            </div>
-          </div>
-        </aside>
-        <main className="main">
-          <header className="topbar">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <button type="button" className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileOpen(true)}>☰</button>
-              <div className="crumb">Parent Portal <span style={{ color: '#c2cad4', padding: '0 7px' }}>/</span><strong>Guardian Verification</strong></div>
-            </div>
-            <div className="top-actions">
-              <label className="searchbox">
-                <span>⌕</span>
-                <input aria-label="Search guardian links" placeholder="Search parent or student" value={query} onChange={(e) => setQuery(e.target.value)} />
-              </label>
-              <div className="user-menu">
-                <div className="user-avatar">{initials(actor.displayName)}</div>
-                <div className="user-copy">
-                  <div className="user-name">{actor.displayName}</div>
-                  <div className="user-role">{actor.assignments[0]?.role.replaceAll('_', ' ')}</div>
-                </div>
-                <button type="button" className="table-action" title="Sign out" onClick={() => void handleLogout()}>⌄</button>
-              </div>
-            </div>
-          </header>
-          <div className="content">
-            <GuardianLinkManager csrf={csrf} query={query} />
-          </div>
-        </main>
-      </div>
+      <PortalShell
+        portalLabel="Parent Portal"
+        brandMark="P"
+        breadcrumbRoot="Parent Portal"
+        breadcrumbCurrent="Guardian Verification"
+        navGroups={staffNavGroups}
+        activeNavId="Guardian Links"
+        onSelectNav={() => undefined}
+        footerTitle={actor.displayName}
+        footerCaption="Guardian verification"
+        searchQuery={query}
+        onSearchChange={setQuery}
+        searchPlaceholder="Search parent or student"
+        portalSwitcher={fallbackSwitcher}
+        userName={actor.displayName}
+        userRole={actor.assignments[0]?.role.replaceAll('_', ' ') ?? 'STAFF'}
+        onSignOut={() => void handleLogout()}
+      >
+        <GuardianLinkManager csrf={csrf} query={query} />
+      </PortalShell>
     );
   }
 
   if (!isParent) {
     return (
-      <div className="login-wrap">
-        <div className="login-card">
-          <ParentBrand />
-          <h1>Parent access unavailable</h1>
-          <p>Your account does not hold a PARENT guardian role or guardian verification authority.</p>
-          <button type="button" className="btn" onClick={() => void handleLogout()}>Sign out</button>
-        </div>
-      </div>
+      <SwissAuthCard portalLabel="Parent Portal" mark="P">
+        <h1>Parent access unavailable</h1>
+        <p>Your account does not hold a PARENT guardian role or guardian verification authority.</p>
+        <button type="button" className="btn" onClick={() => void handleLogout()}>Sign out</button>
+      </SwissAuthCard>
     );
   }
 
   const verifiedChildren = context?.verifiedChildren ?? [];
   const activeChild = verifiedChildren.find((c) => c.studentId === selectedStudentId) ?? verifiedChildren[0] ?? null;
 
+  const navGroups: NavGroupSpec[] = [
+    {
+      label: 'Ward Progress',
+      items: MENU_ITEMS.filter((i) => i.group === 'ward').map((i) => ({ id: i.section, label: i.section, icon: i.icon })),
+    },
+    {
+      label: 'Records & Finance',
+      items: MENU_ITEMS.filter((i) => i.group === 'records').map((i) => ({ id: i.section, label: i.section, icon: i.icon })),
+    },
+    {
+      label: 'Guardian Account',
+      items: MENU_ITEMS.filter((i) => i.group === 'account').map((i) => ({
+        id: i.section,
+        label: i.section,
+        icon: i.icon,
+        badge: i.section === 'Notifications' ? context?.unreadNotifications ?? 0 : undefined,
+      })),
+    },
+  ];
+
   return (
-    <div className="app-shell">
-      <div className={`mobile-overlay ${mobileOpen ? 'show' : ''}`} onClick={() => setMobileOpen(false)} />
-      <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
-        <ParentBrand />
-        <div className="nav-label">Ward Progress</div>
-        <nav className="nav-list">
-          {MENU_ITEMS.filter((item) => item.group === 'ward').map((item) => (
-            <button
-              type="button"
-              key={item.section}
-              className={`nav-item ${section === item.section ? 'active' : ''}`}
-              onClick={() => { setSection(item.section); setMobileOpen(false); }}
-            >
-              <span className="nav-icon" aria-hidden="true">{item.icon}</span>
-              {item.section}
-            </button>
-          ))}
-        </nav>
+    <PortalShell
+      portalLabel="Parent Portal"
+      brandMark="P"
+      breadcrumbRoot="Parent Portal"
+      breadcrumbCurrent={section}
+      navGroups={navGroups}
+      activeNavId={section}
+      onSelectNav={(id) => setSection(id as ParentSection)}
+      footerTitle={context?.parentProfile.parentProfileId ?? 'Parent Portal'}
+      footerCaption="Read-only guardian mode"
+      portalSwitcher={portalSwitcher}
+      onNotificationsClick={() => setSection('Notifications')}
+      hasUnreadNotifications={(context?.unreadNotifications ?? 0) > 0}
+      userName={actor.displayName}
+      userRole="VERIFIED GUARDIAN"
+      onSignOut={() => void handleLogout()}
+    >
+      {contextError && <InlineNotice tone="warning">{contextError}</InlineNotice>}
 
-        <div className="nav-label">Records & Finance</div>
-        <nav className="nav-list">
-          {MENU_ITEMS.filter((item) => item.group === 'records').map((item) => (
-            <button
-              type="button"
-              key={item.section}
-              className={`nav-item ${section === item.section ? 'active' : ''}`}
-              onClick={() => { setSection(item.section); setMobileOpen(false); }}
-            >
-              <span className="nav-icon" aria-hidden="true">{item.icon}</span>
-              {item.section}
-            </button>
-          ))}
-        </nav>
-
-        <div className="nav-label">Guardian Account</div>
-        <nav className="nav-list">
-          {MENU_ITEMS.filter((item) => item.group === 'account').map((item) => (
-            <button
-              type="button"
-              key={item.section}
-              className={`nav-item ${section === item.section ? 'active' : ''}`}
-              onClick={() => { setSection(item.section); setMobileOpen(false); }}
-            >
-              <span className="nav-icon" aria-hidden="true">{item.icon}</span>
-              {item.section}
-              {item.section === 'Notifications' && (context?.unreadNotifications ?? 0) > 0 && (
-                <span className="unread-badge">{context?.unreadNotifications}</span>
-              )}
-            </button>
-          ))}
-        </nav>
-
-        <div className="sidebar-bottom">
-          <div className="campus-chip">
-            <div className="campus-avatar">✦</div>
-            <div>
-              <div className="campus-title">{context?.parentProfile.parentProfileId ?? 'Parent Portal'}</div>
-              <div className="campus-caption">Read-only guardian mode</div>
-            </div>
+      {verifiedChildren.length > 0 &&
+        section !== 'All Wards' &&
+        section !== 'Notifications' &&
+        section !== 'Inquiries & PTM' &&
+        section !== 'Guardian Links' &&
+        section !== 'Contact Preferences' && (
+          <div className="child-switcher" role="tablist" aria-label="Select verified child">
+            {verifiedChildren.map((child) => (
+              <button
+                type="button"
+                key={child.studentId}
+                role="tab"
+                aria-selected={activeChild?.studentId === child.studentId}
+                className={`child-chip ${activeChild?.studentId === child.studentId ? 'active' : ''}`}
+                onClick={() => setSelectedStudentId(child.studentId)}
+              >
+                <div className="child-chip-avatar">{initials(child.fullName)}</div>
+                <div>
+                  <div className="child-chip-name">{child.fullName}</div>
+                  <div className="child-chip-meta tabular-nums">
+                    {child.rollNumber} · {child.classId} · Sem {child.semester}
+                  </div>
+                </div>
+              </button>
+            ))}
           </div>
-        </div>
-      </aside>
+        )}
 
-      <main className="main">
-        <header className="topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <button type="button" className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileOpen(true)}>☰</button>
-            <div className="crumb">
-              Parent Portal <span style={{ color: '#c2cad4', padding: '0 7px' }}>/</span>
-              <strong>{section}</strong>
-            </div>
-          </div>
-          <div className="top-actions">
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Notifications"
-              onClick={() => setSection('Notifications')}
-            >
-              ♧
-              {(context?.unreadNotifications ?? 0) > 0 && <i className="notify-dot" />}
-            </button>
-            <span className="top-divider" />
-            <div className="user-menu">
-              <div className="user-avatar">{initials(actor.displayName)}</div>
-              <div className="user-copy">
-                <div className="user-name">{actor.displayName}</div>
-                <div className="user-role">VERIFIED GUARDIAN</div>
-              </div>
-              <button type="button" className="table-action" aria-label="Sign out" title="Sign out" onClick={() => void handleLogout()}>
-                ⌄
+      {context &&
+        verifiedChildren.length === 0 &&
+        section !== 'Guardian Links' &&
+        section !== 'Notifications' &&
+        section !== 'Contact Preferences' && (
+          <SectionBlock title="No verified student links yet" caption={context.parentProfile.parentProfileId}>
+            <EmptyState
+              message="No verified student links yet"
+              detail="Your guardian profile does not have an active verified student link yet. Check the Guardian Links tab for pending verification details."
+            />
+            <div style={{ textAlign: 'center', paddingBottom: 16 }}>
+              <button type="button" className="btn btn-primary" onClick={() => setSection('Guardian Links')}>
+                View Guardian Links
               </button>
             </div>
-          </div>
-        </header>
+          </SectionBlock>
+        )}
 
-        <div className="content">
-          {contextError && <div className="notice-banner warn">{contextError}</div>}
-
-          {verifiedChildren.length > 0 && section !== 'All Wards' && section !== 'Notifications' && section !== 'Inquiries & PTM' && section !== 'Guardian Links' && section !== 'Contact Preferences' && (
-            <div className="child-switcher" role="tablist" aria-label="Select verified child">
-              {verifiedChildren.map((child) => (
-                <button
-                  type="button"
-                  key={child.studentId}
-                  role="tab"
-                  aria-selected={activeChild?.studentId === child.studentId}
-                  className={`child-chip ${activeChild?.studentId === child.studentId ? 'active' : ''}`}
-                  onClick={() => setSelectedStudentId(child.studentId)}
-                >
-                  <div className="child-chip-avatar">{initials(child.fullName)}</div>
-                  <div>
-                    <div className="child-chip-name">{child.fullName}</div>
-                    <div className="child-chip-meta">
-                      {child.rollNumber} · {child.classId} · Sem {child.semester}
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {context && verifiedChildren.length === 0 && section !== 'Guardian Links' && section !== 'Notifications' && section !== 'Contact Preferences' && (
-            <section className="panel">
-              <div className="empty-state">
-                <div className="empty-icon">♙</div>
-                <strong>No verified student links yet</strong>
-                <p>
-                  Your guardian profile ({context.parentProfile.parentProfileId}) does not have an active verified student link yet.
-                  Check the Guardian Links tab for pending verification details.
-                </p>
-                <button type="button" className="btn btn-primary" onClick={() => setSection('Guardian Links')}>
-                  View Guardian Links
-                </button>
-              </div>
-            </section>
-          )}
-
-          {section === 'All Wards' && (
-            <AllWardsOverviewView
-              refresh={refresh}
-              onSelectChild={(id) => {
-                setSelectedStudentId(id);
-                setSection('Overview');
-              }}
-            />
-          )}
-          {activeChild && section === 'Overview' && (
-            <ChildOverviewView child={activeChild} refresh={refresh} onNavigate={(next) => setSection(next as ParentSection)} />
-          )}
-          {activeChild && section === 'Attendance' && (
-            <ChildAttendanceView child={activeChild} refresh={refresh} />
-          )}
-          {activeChild && section === 'Academic Progress' && (
-            <ChildAcademicsView child={activeChild} refresh={refresh} />
-          )}
-          {activeChild && section === 'Published Results' && (
-            <ChildResultsView child={activeChild} refresh={refresh} />
-          )}
-          {activeChild && section === 'Fee Status' && (
-            <ChildFeesView child={activeChild} refresh={refresh} />
-          )}
-          {activeChild && section === 'Library Summary' && (
-            <ChildLibraryView child={activeChild} refresh={refresh} />
-          )}
-          {context && section === 'Notifications' && (
-            <ParentNotificationsView
-              csrf={csrf}
-              context={context}
-              refresh={refresh}
-              onAcknowledged={() => {
-                setRefresh((val) => val + 1);
-                void refreshSession();
-              }}
-            />
-          )}
-          {context && section === 'Inquiries & PTM' && (
-            <ParentInquiriesView
-              csrf={csrf}
-              context={context}
-              refresh={refresh}
-              onSubmitted={() => setRefresh((val) => val + 1)}
-            />
-          )}
-          {context && section === 'Guardian Links' && (
-            <GuardianLinksOverviewView context={context} />
-          )}
-          {context && section === 'Contact Preferences' && (
-            <ParentProfilePreferencesView
-              csrf={csrf}
-              context={context}
-              onUpdated={() => {
-                setRefresh((val) => val + 1);
-                void refreshSession();
-              }}
-            />
-          )}
-        </div>
-      </main>
-    </div>
+      {section === 'All Wards' && (
+        <AllWardsOverviewView
+          refresh={refresh}
+          onSelectChild={(id) => {
+            setSelectedStudentId(id);
+            setSection('Overview');
+          }}
+        />
+      )}
+      {activeChild && section === 'Overview' && (
+        <ChildOverviewView child={activeChild} refresh={refresh} onNavigate={(next) => setSection(next as ParentSection)} />
+      )}
+      {activeChild && section === 'Attendance' && <ChildAttendanceView child={activeChild} refresh={refresh} />}
+      {activeChild && section === 'Academic Progress' && <ChildAcademicsView child={activeChild} refresh={refresh} />}
+      {activeChild && section === 'Published Results' && <ChildResultsView child={activeChild} refresh={refresh} />}
+      {activeChild && section === 'Fee Status' && <ChildFeesView child={activeChild} refresh={refresh} />}
+      {activeChild && section === 'Library Summary' && <ChildLibraryView child={activeChild} refresh={refresh} />}
+      {context && section === 'Notifications' && (
+        <ParentNotificationsView
+          csrf={csrf}
+          context={context}
+          refresh={refresh}
+          onAcknowledged={() => {
+            setRefresh((val) => val + 1);
+            void refreshSession();
+          }}
+        />
+      )}
+      {context && section === 'Inquiries & PTM' && (
+        <ParentInquiriesView
+          csrf={csrf}
+          context={context}
+          refresh={refresh}
+          onSubmitted={() => setRefresh((val) => val + 1)}
+        />
+      )}
+      {context && section === 'Guardian Links' && <GuardianLinksOverviewView context={context} />}
+      {context && section === 'Contact Preferences' && (
+        <ParentProfilePreferencesView
+          csrf={csrf}
+          context={context}
+          onUpdated={() => {
+            setRefresh((val) => val + 1);
+            void refreshSession();
+          }}
+        />
+      )}
+    </PortalShell>
   );
 }

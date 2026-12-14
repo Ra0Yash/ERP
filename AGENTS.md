@@ -22,3 +22,11 @@
   - Any dependency/version change still requires user approval, then must be committed with the root manifest and lockfile together on the owning branch.
 - Keep changes small; do not make unapproved destructive changes, refactors, renames, or deletions.
 - Enforce authorization in backend code when implementing features. Use synthetic data and never commit credentials or real student data.
+
+## UI/UX & Swiss Academic Design System (Mandatory for All Portals)
+
+- **Single unified identity:** Every ERP portal (`shivank-admin`, `dev-student`, `saurabh-library`, `shivank-parent`, `nishta-exam`, `yash-finance`) must follow the **Swiss Academic Design System** documented in `docs/UI_DESIGN_SYSTEM.md`. No module may invent an independent theme, color palette, typography scale, or shell layout.
+- **Centralized tokens & shared components:** All portals must consume centralized CSS design tokens (`--bg-paper: #F6F5F0`, `--ink-black: #171717`, `--accent-academic: #B83232`, `--border-grid: #D9D8D2`, `--bg-surface: #FFFFFF`) and shared layout/UI primitives under `shared/components/` (`PortalShell`, `PageHeader`, `DataTable`, `FilterToolbar`, `DialogModal`, `StatusBadge`, `EmptyState`, `LoadingState`).
+- **Common Application Shell:** Every portal must share the same fixed left navigation (`248px` desktop, drawer on mobile) and sticky topbar containing breadcrumbs, page heading, integrated portal switcher (never floating/overlapping fixed buttons), search, notifications, and user profile menu.
+- **Forbidden UI patterns:** Do not use generic AI-generated SaaS dashboard styling, excessive rounded cards, gradient backgrounds, glassmorphism, decorative illustrations, emoji icons, heavy drop shadows, repetitive KPI card grids where structured tables/editorial strips fit better, or unnecessary animations. Use crisp monochrome SVG line icons instead of emojis or Unicode dingbats.
+- **Design work isolation:** Do not install new UI/icon/CSS dependencies without approval, and do not modify backend APIs or database schemas during UI/design implementation tasks.
