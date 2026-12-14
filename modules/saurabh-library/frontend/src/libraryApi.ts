@@ -21,6 +21,8 @@ export type LibraryContextData = {
     canBorrow: boolean;
     isLibrarian: boolean;
     managedDepartmentIds: string[];
+    isFacultyPublisher?: boolean;
+    facultyDepartmentIds?: string[];
     canAppointLibrarian: boolean;
     appointableDepartmentIds: string[];
   };
@@ -175,6 +177,7 @@ export type CourseMappingItem = {
   courseName: string;
   semester: string;
   status?: string;
+  source?: 'course_offering' | 'library_mapping';
 };
 
 export type OnlineResourceItem = {
@@ -197,6 +200,7 @@ export type OnlineResourceItem = {
   viewCount?: number;
   bookmarkCount?: number;
   bookmarked?: boolean;
+  canEdit?: boolean;
   status: 'active' | 'archived';
   createdAt: string;
 };
@@ -247,7 +251,9 @@ export type LibraryAlertItem = {
   departmentName: string;
   alertType: 'due_soon' | 'overdue' | 'waitlist_available' | 'manual_reminder';
   channel: AlertChannel;
-  deliveryStatus: 'delivered' | 'provider_not_configured';
+  deliveryStatus: 'delivered' | 'provider_not_configured' | 'failed';
+  providerMessageId?: string | null;
+  errorDetail?: string | null;
   title: string;
   message: string;
   isRead: boolean;
@@ -260,7 +266,9 @@ export type DepartmentAlertLogItem = {
   recipientName: string;
   alertType: string;
   channel: 'in_app' | 'sms' | 'whatsapp';
-  deliveryStatus: 'delivered' | 'provider_not_configured';
+  deliveryStatus: 'delivered' | 'provider_not_configured' | 'failed';
+  providerMessageId?: string | null;
+  errorDetail?: string | null;
   title: string;
   message: string;
   isRead: boolean;

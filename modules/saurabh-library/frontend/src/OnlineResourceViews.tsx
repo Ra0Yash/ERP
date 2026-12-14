@@ -337,6 +337,7 @@ export function ManageOnlineResourcesView({
   query,
   refresh,
   onChanged,
+  mode = 'librarian',
 }: {
   csrf: string;
   context: LibraryContextData;
@@ -345,6 +346,7 @@ export function ManageOnlineResourcesView({
   query: string;
   refresh: number;
   onChanged: (message: string) => void;
+  mode?: 'librarian' | 'faculty';
 }) {
   const [subTab, setSubTab] = useState<'resources' | 'mappings'>('resources');
   const [resources, setResources] = useState<OnlineResourceItem[]>([]);
@@ -359,7 +361,7 @@ export function ManageOnlineResourcesView({
   const [editingResource, setEditingResource] = useState<OnlineResourceItem | null>(null);
   const [title, setTitle] = useState('');
   const [authorOrPublisher, setAuthorOrPublisher] = useState('');
-  const [resourceType, setResourceType] = useState<ResourceType>('ebook');
+  const [resourceType, setResourceType] = useState<ResourceType>(mode === 'faculty' ? 'pdf_notes' : 'ebook');
   const [resourceUrl, setResourceUrl] = useState('');
   const [description, setDescription] = useState('');
   const [visibilityScope, setVisibilityScope] = useState<ResourceScope>('targeted');
@@ -422,7 +424,7 @@ export function ManageOnlineResourcesView({
     setEditingResource(item ?? null);
     setTitle(item?.title ?? '');
     setAuthorOrPublisher(item?.authorOrPublisher ?? '');
-    setResourceType(item?.resourceType ?? 'ebook');
+    setResourceType(item?.resourceType ?? (mode === 'faculty' ? 'pdf_notes' : 'ebook'));
     setResourceUrl(item?.resourceUrl ?? '');
     setDescription(item?.description ?? '');
     setVisibilityScope(item?.visibilityScope ?? 'targeted');
@@ -605,19 +607,27 @@ export function ManageOnlineResourcesView({
   return (
     <>
       <LibraryHeading
-        eyebrow="ONLINE RESOURCES & TARGET MAPPING"
-        title={`Digital Library · ${departmentName}`}
-        subtitle="Map classes to courses and publish targeted e-books, PDF notes, and lab manuals for specific students."
+        eyebrow={mode === 'faculty' ? 'FACULTY SUBJECT NOTES · AUTO-SYNCED COURSES' : 'ONLINE RESOURCES & TARGET MAPPING'}
+        title={mode === 'faculty' ? `Subject Notes · ${departmentName}` : `Digital Library · ${departmentName}`}
+        subtitle={
+          mode === 'faculty'
+            ? 'Publish subject PDF notes, lab manuals, and question banks mapped to auto-synced department classes and courses.'
+            : 'Courses from dev-student CourseOffering sync automatically. Publish targeted e-books, notes, and lab manuals.'
+        }
         actions={
           <>
-            <button className="btn" onClick={() => setBulkMappingModal(true)}>
-              Bulk CSV Mappings
-            </button>
-            <button className="btn" onClick={() => setMappingModal(true)}>
-              ＋ &nbsp;Map Class → Course
-            </button>
+            {mode === 'librarian' && (
+              <>
+                <button className="btn" onClick={() => setBulkMappingModal(true)}>
+                  Bulk CSV Mappings
+                </button>
+                <button className="btn" onClick={() => setMappingModal(true)}>
+                  ＋ &nbsp;Map Class → Course
+                </button>
+              </>
+            )}
             <button className="btn btn-primary" onClick={() => openResourceModal()}>
-              ＋ &nbsp;Publish Online Resource
+              ＋ &nbsp;{mode === 'faculty' ? 'Upload Subject Notes' : 'Publish Online Resource'}
             </button>
           </>
         }
@@ -700,12 +710,18 @@ export function ManageOnlineResourcesView({
                       <LibraryPill status={item.status} />
                     </td>
                     <td>
-                      <button className="btn" onClick={() => openResourceModal(item)}>
-                        Edit
-                      </button>{' '}
-                      <button className="table-action" title="Remove resource" onClick={() => void removeResource(item)}>
-                        ✕
-                      </button>
+                      {(item.canEdit ?? true) ? (
+                        <>
+                          <button className="btn" onClick={() => openResourceModal(item)}>
+                            Edit
+                          </button>{' '}
+                          <button className="table-action" title="Remove resource" onClick={() => void removeResource(item)}>
+                            ✕
+                          </button>
+                        </>
+                      ) : (
+                        <span className="secondary-text">Read only</span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -718,7 +734,7 @@ export function ManageOnlineResourcesView({
       ) : (
         <section className="panel table-panel">
           <div className="notice-banner">
-            Mapping a <strong>Class ID</strong> (e.g. <code>CSE-3A</code>) to a <strong>Course Code</strong> (e.g. <code>CS301</code>) lets students in that class automatically receive course-targeted study materials.
+            Courses defined in <strong>Student Portal (CourseOffering)</strong> sync automatically here. Manual mappings are optional overrides for extra library cohorts.
           </div>
           <div className="table-wrap">
             <table className="data-table">
@@ -728,6 +744,7 @@ export function ManageOnlineResourcesView({
                   <th>Course Code</th>
                   <th>Course Name</th>
                   <th>Semester</th>
+                  <th>Source</th>
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -739,9 +756,19 @@ export function ManageOnlineResourcesView({
                     <td>{mapping.courseName}</td>
                     <td>{mapping.semester || '—'}</td>
                     <td>
-                      <button className="table-action" title="Remove mapping" onClick={() => void removeMapping(mapping)}>
-                        ✕
-                      </button>
+                      <LibraryPill
+                        status={mapping.source === 'course_offering' ? 'CourseOffering' : 'Library Map'}
+                        tone={mapping.source === 'course_offering' ? 'active' : 'pending'}
+                      />
+                    </td>
+                    <td>
+                      {mapping.source !== 'course_offering' && mode === 'librarian' ? (
+                        <button className="table-action" title="Remove mapping" onClick={() => void removeMapping(mapping)}>
+                          ✕
+                        </button>
+                      ) : (
+                        <span className="secondary-text">Auto</span>
+                      )}
                     </td>
                   </tr>
                 ))}

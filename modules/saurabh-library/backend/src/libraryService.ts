@@ -208,6 +208,35 @@ export async function assertDepartmentLibrarian(actor: Actor, departmentId: stri
 }
 
 /**
+ * Purpose: Verify that the actor is either the appointed Faculty Librarian or an active FACULTY teacher in departmentId.
+ * Inputs: actor authenticated user, departmentId target department ObjectId string.
+ * Outputs: Access mode ('librarian' | 'faculty'); throws LibraryError(403/404) otherwise.
+ * Side Effects: Queries Department and DepartmentLibrarian collections.
+ */
+export async function assertDepartmentResourcePublisher(
+  actor: Actor,
+  departmentId: string,
+): Promise<'librarian' | 'faculty'> {
+  const isDepartmentFaculty = actor.assignments.some(
+    (entry) => entry.role === 'FACULTY' && entry.departmentId === departmentId,
+  );
+  if (!isDepartmentFaculty) {
+    throw new LibraryError(403, 'Only department faculty or the appointed department librarian may manage resources here.');
+  }
+  const activeDept = await Department.exists({ _id: departmentId, status: 'active', deletedAt: null });
+  if (!activeDept) {
+    throw new LibraryError(404, 'Active department not found.');
+  }
+  const isLibrarian = await DepartmentLibrarian.exists({
+    departmentId,
+    userId: actor.id,
+    status: 'active',
+    deletedAt: null,
+  });
+  return isLibrarian ? 'librarian' : 'faculty';
+}
+
+/**
  * Purpose: Build a batched department lookup map to prevent N+1 queries across responses.
  * Inputs: departmentIds array of ObjectIds or strings.
  * Outputs: Map from departmentId string to { _id, code, name }.
@@ -324,6 +353,8 @@ export async function getLibraryContext(actor: Actor) {
     };
   });
 
+  const activeFacultyDepts = [...new Set(facultyDepartmentIds)].filter((id) => allDepartmentIds.includes(id));
+
   return {
     policy: {
       fineRatePerDay: FINE_RATE_PER_DAY,
@@ -335,6 +366,8 @@ export async function getLibraryContext(actor: Actor) {
       canBorrow: true,
       isLibrarian: managedDepartmentIds.length > 0,
       managedDepartmentIds,
+      isFacultyPublisher: activeFacultyDepts.length > 0,
+      facultyDepartmentIds: activeFacultyDepts,
       canAppointLibrarian: appointableDepartmentIds.length > 0,
       appointableDepartmentIds,
     },

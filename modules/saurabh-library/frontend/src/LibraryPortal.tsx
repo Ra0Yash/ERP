@@ -36,6 +36,7 @@ type LibrarySection =
   | 'Circulation & Fines'
   | 'Department Requests'
   | 'Policy & Clearance'
+  | 'Faculty Subject Notes'
   | 'Department Librarians';
 
 /**
@@ -110,8 +111,9 @@ export default function LibraryPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: (
       setUnreadAlerts(alertSummary.unreadCount);
       setContextError('');
       setActiveDeptId((prev) => {
-        if (prev && data.capabilities.managedDepartmentIds.includes(prev)) return prev;
-        return data.capabilities.managedDepartmentIds[0] ?? '';
+        const allowed = [...new Set([...data.capabilities.managedDepartmentIds, ...(data.capabilities.facultyDepartmentIds ?? [])])];
+        if (prev && allowed.includes(prev)) return prev;
+        return data.capabilities.managedDepartmentIds[0] ?? data.capabilities.facultyDepartmentIds?.[0] ?? '';
       });
     } catch (cause) {
       setContext(null);
@@ -292,7 +294,11 @@ export default function LibraryPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: (
     user.assignments.some((entry) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'].includes(entry.role));
 
   const managedDepartments = context.departments.filter((dept) => context.capabilities.managedDepartmentIds.includes(dept._id));
+  const facultyDepartments = context.departments.filter((dept) =>
+    (context.capabilities.facultyDepartmentIds ?? []).includes(dept._id),
+  );
   const activeDept = managedDepartments.find((dept) => dept._id === activeDeptId) ?? managedDepartments[0] ?? null;
+  const activeFacultyDept = facultyDepartments.find((dept) => dept._id === activeDeptId) ?? facultyDepartments[0] ?? null;
   const topRole = context.capabilities.isLibrarian
     ? 'FACULTY LIBRARIAN'
     : (user.assignments[0]?.role?.replaceAll('_', ' ') ?? 'MEMBER');
@@ -384,6 +390,21 @@ export default function LibraryPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: (
                   {item}
                 </button>
               ))}
+            </nav>
+          </>
+        )}
+
+        {context.capabilities.isFacultyPublisher && !context.capabilities.isLibrarian && activeFacultyDept && (
+          <>
+            <div className="nav-label">Faculty Notes</div>
+            <nav className="nav-list">
+              <button
+                className={`nav-item ${section === 'Faculty Subject Notes' ? 'active' : ''}`}
+                onClick={() => changeSection('Faculty Subject Notes')}
+              >
+                <span className="nav-icon" aria-hidden="true">⌁</span>
+                Subject Notes &amp; Material
+              </button>
             </nav>
           </>
         )}
@@ -529,6 +550,18 @@ export default function LibraryPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: (
               departmentName={activeDept.name}
               refresh={dataRefresh}
               onChanged={afterChange}
+            />
+          )}
+          {section === 'Faculty Subject Notes' && activeFacultyDept && (
+            <ManageOnlineResourcesView
+              csrf={csrf}
+              context={context}
+              departmentId={activeFacultyDept._id}
+              departmentName={activeFacultyDept.name}
+              query={query}
+              refresh={dataRefresh}
+              onChanged={afterChange}
+              mode="faculty"
             />
           )}
           {section === 'Department Librarians' && (

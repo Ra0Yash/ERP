@@ -90,9 +90,14 @@ libraryRouter.post('/manage/issues/:id/lost', controllers.markLostController);
 libraryRouter.post('/manage/issues/:id/remind', controllers.sendIssueReminderController);
 libraryRouter.patch('/manage/issues/:id/fine', controllers.settleFineController);
 libraryRouter.get('/manage/alerts', controllers.listDepartmentAlertsController);
+libraryRouter.post('/manage/alerts/:id/retry', controllers.retryDepartmentAlertController);
 libraryRouter.get('/manage/requests', controllers.listDepartmentRequestsController);
 libraryRouter.post('/manage/requests/:id/fulfill', controllers.fulfillRequestController);
 libraryRouter.post('/manage/requests/:id/reject', controllers.rejectRequestController);
+
+// Cross-module read-only contracts (Finance + verified Parent guardian hooks)
+libraryRouter.get('/contracts/finance/:studentId', controllers.getFinanceFineContractController);
+libraryRouter.get('/contracts/parent/child/:studentId', controllers.getParentChildLibraryContractController);
 
 // Router-level domain error serializer (delegates Zod/Mongoose/unknown errors to app error handler)
 libraryRouter.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
