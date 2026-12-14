@@ -41,7 +41,7 @@ Parent Portal is owned by Shivank; there are five team members.
 
 ## Pending decisions
 
-See `docs/ARCHITECTURE_PLAN.md` and `memory/shared/decisions.md`. Accepted stack and security choices are recorded there; role/workflow integration questions remain documented.
+See `docs/ARCHITECTURE_PLAN.md`, `docs/UI_DESIGN_SYSTEM.md`, and `memory/shared/decisions.md`. Accepted stack, security, and **Swiss Academic Design System** UI/UX rules are recorded there; role/workflow integration questions remain documented.
 
 ## Collaboration preferences and safeguards
 
