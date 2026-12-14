@@ -5,6 +5,7 @@
   "type": "module",
   "workspaces": ["apps/web", "apps/api", "modules/shivank-admin", "modules/shivank-parent", "modules/dev-student", "modules/saurabh-library", "shared/auth"],
   "scripts": {
+    "dev": "node tools/dev-all.mjs",
     "dev:web": "npm run dev --workspace college-erp-web",
     "dev:api": "npm run dev --workspace college-erp-api",
     "build": "npm run build --workspace college-erp-web && npm run build --workspace college-erp-api",
