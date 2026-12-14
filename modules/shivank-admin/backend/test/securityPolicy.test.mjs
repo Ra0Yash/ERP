@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adminRequestHasValidCsrf, canManageTarget, studentIdAllowedForRole } from '../src/securityPolicy.ts';
+import { adminRequestHasValidCsrf, canAccessStudentScope, canManageTarget, canPublishAnnouncementScope, studentIdAllowedForRole } from '../src/securityPolicy.ts';
 
 const delegation = {
   IT_CELL_ADMIN: ['PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR', 'STUDENT', 'PARENT', 'STAFF'],
@@ -42,4 +42,21 @@ test('narrowed delegation rules stop management within an otherwise valid scope'
   const actor = { assignments: [{ role: 'HOD', departmentId: 'dept-a' }] };
   assert.equal(canManageTarget(actor, [{ role: 'FACULTY', departmentId: 'dept-a' }], narrowed), false);
   assert.equal(canManageTarget(actor, [{ role: 'STAFF', departmentId: 'dept-a' }], narrowed), true);
+});
+
+test('canAccessStudentScope enforces department and class boundaries for operational requests', () => {
+  assert.equal(canAccessStudentScope({ assignments: [{ role: 'PRINCIPAL' }] }, 'dept-a', 'CS-A'), true);
+  assert.equal(canAccessStudentScope({ assignments: [{ role: 'HOD', departmentId: 'dept-a' }] }, 'dept-a', 'CS-A'), true);
+  assert.equal(canAccessStudentScope({ assignments: [{ role: 'HOD', departmentId: 'dept-a' }] }, 'dept-b', 'ME-A'), false);
+  assert.equal(canAccessStudentScope({ assignments: [{ role: 'CLASS_MENTOR', classId: 'CS-A' }] }, 'dept-a', 'cs-a'), true);
+  assert.equal(canAccessStudentScope({ assignments: [{ role: 'CLASS_MENTOR', classId: 'CS-A' }] }, 'dept-a', 'CS-B'), false);
+});
+
+test('canPublishAnnouncementScope restricts college-wide announcements and enforces department/class scope', () => {
+  assert.equal(canPublishAnnouncementScope({ assignments: [{ role: 'IT_CELL_ADMIN' }] }, 'all'), true);
+  assert.equal(canPublishAnnouncementScope({ assignments: [{ role: 'DEAN', departmentId: 'dept-a' }] }, 'all'), false);
+  assert.equal(canPublishAnnouncementScope({ assignments: [{ role: 'DEAN', departmentId: 'dept-a' }] }, 'department', 'dept-a'), true);
+  assert.equal(canPublishAnnouncementScope({ assignments: [{ role: 'DEAN', departmentId: 'dept-a' }] }, 'department', 'dept-b'), false);
+  assert.equal(canPublishAnnouncementScope({ assignments: [{ role: 'CLASS_MENTOR', classId: 'CS-A' }] }, 'class', undefined, 'cs-a'), true);
+  assert.equal(canPublishAnnouncementScope({ assignments: [{ role: 'CLASS_MENTOR', classId: 'CS-A' }] }, 'class', undefined, 'CS-B'), false);
 });

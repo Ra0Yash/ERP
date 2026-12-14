@@ -32,3 +32,64 @@ export function canManageTarget(actor: Actor, targets: Assignment[], rules: Reco
   const classes = actor.assignments.filter((entry) => entry.role === 'CLASS_MENTOR' && entry.classId).map((entry) => entry.classId);
   return targets.every((entry) => entry.role === 'STUDENT' && !!entry.classId && classes.includes(entry.classId));
 }
+
+/**
+ * Purpose: Verify whether an administrative actor's department or class scope covers a target student record.
+ * Inputs: Actor assignment summary, student departmentId string, and student classId string.
+ * Outputs: Boolean true when actor can monitor or act on the student's operational requests.
+ * Side Effects: None.
+ */
+export function canAccessStudentScope(actor: Actor, studentDepartmentId: string, studentClassId: string): boolean {
+  if (actor.assignments.some((entry) => entry.role === 'IT_CELL_ADMIN' || entry.role === 'PRINCIPAL')) {
+    return true;
+  }
+
+  const normalizedDept = studentDepartmentId.trim();
+  const normalizedClass = studentClassId.trim().toUpperCase();
+
+  for (const assignment of actor.assignments) {
+    if ((assignment.role === 'DEAN' || assignment.role === 'HOD') && assignment.departmentId) {
+      if (String(assignment.departmentId).trim() === normalizedDept) return true;
+    }
+    if (assignment.role === 'CLASS_MENTOR' && assignment.classId) {
+      if (assignment.classId.trim().toUpperCase() === normalizedClass) return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Purpose: Enforce role and scope boundaries when publishing college, department, or class announcements.
+ * Inputs: Actor assignment summary, audienceScope ('all' | 'department' | 'class'), optional departmentId, and optional classId.
+ * Outputs: Boolean true when actor is authorized to publish for that audience scope.
+ * Side Effects: None.
+ */
+export function canPublishAnnouncementScope(
+  actor: Actor,
+  audienceScope: 'all' | 'department' | 'class',
+  departmentId?: string,
+  classId?: string,
+): boolean {
+  if (actor.assignments.some((entry) => entry.role === 'IT_CELL_ADMIN' || entry.role === 'PRINCIPAL')) {
+    return true;
+  }
+
+  if (audienceScope === 'all') return false;
+
+  if (audienceScope === 'department') {
+    if (!departmentId) return false;
+    return actor.assignments.some(
+      (entry) => (entry.role === 'DEAN' || entry.role === 'HOD') && String(entry.departmentId ?? '') === departmentId,
+    );
+  }
+
+  if (!classId) return false;
+  const normalizedClass = classId.trim().toUpperCase();
+  return actor.assignments.some(
+    (entry) =>
+      ((entry.role === 'DEAN' || entry.role === 'HOD') && (!departmentId || String(entry.departmentId ?? '') === departmentId)) ||
+      (entry.role === 'CLASS_MENTOR' && entry.classId?.trim().toUpperCase() === normalizedClass),
+  );
+}
+

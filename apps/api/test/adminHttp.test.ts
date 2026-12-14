@@ -529,7 +529,7 @@ describe('Admin & Auth HTTP integration (MongoDB-backed)', () => {
     await admin.loginAs(adminLogin, adminPass);
 
     assert.equal((await admin.request('/api/admin/users', { method: 'POST', body: { displayName: 'Rogue Admin', role: 'IT_CELL_ADMIN' } })).status, 403);
-    assert.equal((await admin.request('/api/admin/users', { method: 'POST', body: { displayName: 'Parent Fail Closed', role: 'PARENT' } })).status, 503);
+    assert.equal((await admin.request('/api/admin/users', { method: 'POST', body: { displayName: 'Parent Requires Guardian Link', role: 'PARENT' } })).status, 400);
     assert.equal((await admin.request('/api/admin/users', { method: 'POST', body: { displayName: 'Bad HOD', role: 'HOD', departmentId: deptAId, studentId: 'S-1' } })).status, 400);
     assert.equal((await admin.request('/api/admin/users', { method: 'POST', body: { displayName: 'Incomplete Student', role: 'STUDENT', departmentId: deptAId } })).status, 400);
 

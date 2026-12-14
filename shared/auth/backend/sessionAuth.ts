@@ -14,11 +14,18 @@ export type Actor = {
   loginId: string;
   displayName: string;
   studentId?: string;
+  parentProfileId?: string;
   assignments: Array<{ role: string; departmentId?: string; classId?: string; permissions: string[] }>;
   status: string;
   mustChangePassword: boolean;
 };
 
+/**
+ * Purpose: Authenticate incoming Express requests from MongoDB session and hydrate res.locals.actor.
+ * Inputs: Express Request, Response, NextFunction.
+ * Outputs: Calls next() on active authenticated user or responds 401/403.
+ * Side Effects: Destroys invalid sessions and attaches Actor metadata to res.locals.actor.
+ */
 export async function requireAuthenticated(req: Request, res: Response, next: NextFunction) {
   try {
     if (!req.session.userId) { res.status(401).json({ error: 'Authentication required.' }); return; }
@@ -27,6 +34,7 @@ export async function requireAuthenticated(req: Request, res: Response, next: Ne
     res.locals.actor = {
       id: String(account._id), loginId: account.loginId, displayName: account.displayName,
       studentId: account.studentId ?? undefined,
+      parentProfileId: account.parentProfileId ?? undefined,
       assignments: account.assignments.map((entry) => ({ role: entry.role, departmentId: entry.departmentId ? String(entry.departmentId) : undefined, classId: entry.classId ?? undefined, permissions: entry.permissions ?? [] })),
       status: account.status,
       mustChangePassword: account.mustChangePassword,

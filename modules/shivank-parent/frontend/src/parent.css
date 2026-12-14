@@ -1,0 +1,132 @@
+.parent-readonly-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 99px;
+  background: #e9f7f3;
+  color: #157a62;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid #cceee3;
+}
+
+.child-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.child-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 13px;
+  border-radius: 10px;
+  border: 1px solid #e3e9f1;
+  background: #ffffff;
+  color: #253750;
+  text-align: left;
+  transition: 0.15s;
+}
+
+.child-chip:hover {
+  border-color: #9ddbc9;
+  background: #f9fdfb;
+}
+
+.child-chip.active {
+  border-color: #178f73;
+  background: #eefaf6;
+  box-shadow: 0 3px 10px #178f7314;
+}
+
+.child-chip-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: #10233f;
+  color: #65d8bc;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.child-chip-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #1c2f48;
+}
+
+.child-chip-meta {
+  font-size: 10px;
+  color: #7d8da2;
+  margin-top: 2px;
+}
+
+.parent-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(280px, 0.9fr);
+  gap: 15px;
+  margin-top: 15px;
+}
+
+.scope-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.scope-tag {
+  font-size: 9px;
+  font-weight: 600;
+  padding: 3px 7px;
+  border-radius: 99px;
+  background: #f1f5f9;
+  color: #506178;
+}
+
+.scope-tag.enabled {
+  background: #e9f8f2;
+  color: #178f73;
+}
+
+.attendance-row-bar {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.4fr) 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #f0f3f7;
+}
+
+.attendance-row-bar:last-child {
+  border-bottom: 0;
+}
+
+.progress-fill.warn {
+  background: #e67e45;
+}
+
+.unread-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: #fb8076;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  margin-left: auto;
+}
+
+@media (max-width: 900px) {
+  .parent-two-col {
+    grid-template-columns: 1fr;
+  }
+}

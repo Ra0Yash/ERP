@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState, type FormEvent } from 'react';
 import ReactDOM from 'react-dom/client';
-import AdminPortal from '../../../modules/shivank-admin/frontend/src/AdminPortal';
 import App from './App';
 import './styles.css';
 
@@ -25,10 +24,44 @@ function isLibraryPath(pathname: string): boolean {
   return pathname === '/library' || pathname.startsWith('/library/');
 }
 
+/**
+ * Purpose: Determine whether the current browser pathname targets the Parent Portal.
+ * Inputs: Browser pathname string.
+ * Outputs: Boolean true for /parent or /parent/*.
+ * Side Effects: None.
+ */
+function isParentPath(pathname: string): boolean {
+  return pathname === '/parent' || pathname.startsWith('/parent/');
+}
+
 function isStudentOnly(actor: PortalActor): boolean {
   const roles = actor.assignments.map((entry) => entry.role);
   const hasAdminOrMentor = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'].includes(role));
   return roles.includes('STUDENT') && Boolean(actor.studentId) && !hasAdminOrMentor;
+}
+
+/**
+ * Purpose: Determine whether an authenticated actor should route automatically to the Parent Portal.
+ * Inputs: Hydrated PortalActor from /api/auth/me.
+ * Outputs: Boolean true when user holds PARENT role without administrative, mentor, or student roles.
+ * Side Effects: None.
+ */
+function isParentOnly(actor: PortalActor): boolean {
+  const roles = actor.assignments.map((entry) => entry.role);
+  const hasAdminOrMentor = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'].includes(role));
+  return roles.includes('PARENT') && !hasAdminOrMentor && !roles.includes('STUDENT');
+}
+
+/**
+ * Purpose: Determine whether an authenticated non-admin faculty or staff user should route automatically to the Library Portal.
+ * Inputs: Hydrated PortalActor from /api/auth/me.
+ * Outputs: Boolean true when user holds FACULTY or STAFF without admin, mentor, student, or parent roles.
+ * Side Effects: None.
+ */
+function isLibraryOnly(actor: PortalActor): boolean {
+  const roles = actor.assignments.map((entry) => entry.role);
+  const hasAdminOrMentor = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR'].includes(role));
+  return !hasAdminOrMentor && !roles.includes('STUDENT') && !roles.includes('PARENT') && roles.some((role) => ['FACULTY', 'STAFF'].includes(role));
 }
 
 async function fetchJson<T>(path: string, csrf: string, init: RequestInit = {}): Promise<T> {
@@ -61,6 +94,14 @@ function RootGateway({ onRoute }: { onRoute: (path: string) => void }) {
         onRoute('/student/dashboard');
         return;
       }
+      if (isParentOnly(actor) && !actor.mustChangePassword) {
+        onRoute('/parent/overview');
+        return;
+      }
+      if (isLibraryOnly(actor) && !actor.mustChangePassword) {
+        onRoute('/library');
+        return;
+      }
       setDelegateToAdmin(true);
     } catch {
       setDelegateToAdmin(false);
@@ -91,7 +132,7 @@ function RootGateway({ onRoute }: { onRoute: (path: string) => void }) {
     }
   }
 
-  if (delegateToAdmin) return <AdminPortal />;
+  if (delegateToAdmin) return <App />;
 
   if (checking) {
     return (
@@ -152,7 +193,10 @@ function RootGateway({ onRoute }: { onRoute: (path: string) => void }) {
           </button>
         </form>
         <div className="helper">
-          Students can also open <a href="/student" style={{ color: '#178f73', fontWeight: 600 }}>/student</a> directly.
+          Direct portals: <a href="/student" style={{ color: '#178f73', fontWeight: 600 }}>/student</a>,{' '}
+          <a href="/library" style={{ color: '#178f73', fontWeight: 600 }}>/library</a>,{' '}
+          <a href="/parent" style={{ color: '#178f73', fontWeight: 600 }}>/parent</a>,{' '}
+          <a href="/admin" style={{ color: '#178f73', fontWeight: 600 }}>/admin</a>.
         </div>
       </div>
     </div>
@@ -175,8 +219,7 @@ function PortalRouter() {
     setPathname(nextPath);
   }, []);
 
-  if (isAdminPath(pathname)) return <AdminPortal />;
-  if (isStudentPath(pathname) || isLibraryPath(pathname) || window.location.hash) return <App />;
+  if (isAdminPath(pathname) || isStudentPath(pathname) || isLibraryPath(pathname) || isParentPath(pathname) || window.location.hash) return <App />;
   return <RootGateway onRoute={navigate} />;
 }
 
