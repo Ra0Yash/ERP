@@ -10,7 +10,7 @@ const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS
 /**
  * Purpose: Resolve explicit portal selection from browser pathname or URL hash.
  * Inputs: None.
- * Outputs: PortalMode when explicitly targeted (/student, /library, #library, #admin), otherwise null.
+ * Outputs: PortalMode when explicitly targeted (/admin, /student, /library, /parent, or hash), otherwise null.
  * Side Effects: Reads window.location.pathname and window.location.hash.
  */
 function readExplicitPortal(): PortalMode | null {
@@ -19,7 +19,7 @@ function readExplicitPortal(): PortalMode | null {
   if (pathname === '/student' || pathname.startsWith('/student/') || hash.includes('student')) return 'student';
   if (pathname === '/library' || pathname.startsWith('/library/') || hash.includes('library')) return 'library';
   if (pathname === '/parent' || pathname.startsWith('/parent/') || hash.includes('parent')) return 'parent';
-  if (hash.includes('admin')) return 'admin';
+  if (pathname === '/admin' || pathname.startsWith('/admin/') || hash.includes('admin')) return 'admin';
   return null;
 }
 
@@ -76,7 +76,7 @@ export default function App() {
     } else if (next === 'parent') {
       window.history.pushState(null, '', '/parent');
     } else {
-      window.history.pushState(null, '', '/');
+      window.history.pushState(null, '', '/admin');
     }
     setPortal(next);
   }

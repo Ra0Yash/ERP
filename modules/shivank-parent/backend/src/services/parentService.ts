@@ -1685,3 +1685,34 @@ export async function publishParentNotificationByStaff(
     publishedAt: created.publishedAt,
   };
 }
+
+/**
+ * Purpose: Verify whether a given parent user holds an active, verified read-only guardian link with library scope for a student.
+ * Inputs: parentUserId MongoDB User ID string, studentId target student identifier.
+ * Outputs: Promise resolving to true when verified and authorized for library scope, otherwise false.
+ * Side Effects: Reads ParentProfile and GuardianStudentLink collections in MongoDB.
+ */
+export async function isVerifiedLibraryGuardian(parentUserId: string, studentId: string): Promise<boolean> {
+  if (!mongoose.Types.ObjectId.isValid(parentUserId)) return false;
+  const normalizedStudentId = studentId.trim().toUpperCase();
+  if (!normalizedStudentId) return false;
+
+  const profile = await ParentProfile.findOne({ userId: parentUserId, status: 'active', deletedAt: null })
+    .select('parentProfileId')
+    .lean();
+  if (!profile) return false;
+
+  const link = await GuardianStudentLink.findOne({
+    parentUserId,
+    parentProfileId: profile.parentProfileId,
+    studentId: normalizedStudentId,
+    verificationStatus: 'verified',
+    accessMode: 'read_only',
+    deletedAt: null,
+    'scopes.library': true,
+  })
+    .select('_id')
+    .lean();
+
+  return Boolean(link);
+}
