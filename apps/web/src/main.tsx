@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState, type FormEvent } from 'react';
 import ReactDOM from 'react-dom/client';
+import { SwissAuthCard } from '../../../shared/components/src';
 import App from './App';
 import './styles.css';
 
@@ -136,70 +137,53 @@ function RootGateway({ onRoute }: { onRoute: (path: string) => void }) {
 
   if (checking) {
     return (
-      <div className="login-wrap">
-        <div className="login-card">
-          <div className="brand">
-            <div className="brand-mark">C</div>
-            <div>
-              <div className="brand-name">CampusOS</div>
-              <div className="brand-sub">College ERP</div>
-            </div>
-          </div>
-          <p>Checking your secure session…</p>
-        </div>
-      </div>
+      <SwissAuthCard portalLabel="College ERP">
+        <p>Checking your secure session…</p>
+      </SwissAuthCard>
     );
   }
 
   return (
-    <div className="login-wrap">
-      <div className="login-card">
-        <div className="brand">
-          <div className="brand-mark">C</div>
-          <div>
-            <div className="brand-name">CampusOS</div>
-            <div className="brand-sub">College ERP</div>
-          </div>
+    <SwissAuthCard portalLabel="College ERP">
+      <h1>Welcome back</h1>
+      <p>Sign in with your college account. You will be routed to your assigned portal automatically.</p>
+      <form className="login-form" onSubmit={handleLogin}>
+        <div className="field">
+          <label htmlFor="root-loginId">Login ID</label>
+          <input
+            className="input"
+            id="root-loginId"
+            autoComplete="username"
+            value={loginId}
+            onChange={(e) => setLoginId(e.target.value)}
+            required
+          />
         </div>
-        <h1>Welcome back</h1>
-        <p>Sign in with your college account. You will be routed to your assigned portal automatically.</p>
-        <form className="login-form" onSubmit={handleLogin}>
-          <div className="field">
-            <label htmlFor="root-loginId">Login ID</label>
-            <input
-              className="input"
-              id="root-loginId"
-              autoComplete="username"
-              value={loginId}
-              onChange={(e) => setLoginId(e.target.value)}
-              required
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="root-password">Password</label>
-            <input
-              className="input"
-              id="root-password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-          </div>
-          {error && <div className="login-error" role="alert">{error}</div>}
-          <button className="btn btn-primary" type="submit" disabled={submitting}>
-            {submitting ? 'Signing in…' : 'Sign in securely'}
-          </button>
-        </form>
-        <div className="helper">
-          Direct portals: <a href="/student" style={{ color: '#178f73', fontWeight: 600 }}>/student</a>,{' '}
-          <a href="/library" style={{ color: '#178f73', fontWeight: 600 }}>/library</a>,{' '}
-          <a href="/parent" style={{ color: '#178f73', fontWeight: 600 }}>/parent</a>,{' '}
-          <a href="/admin" style={{ color: '#178f73', fontWeight: 600 }}>/admin</a>.
+        <div className="field">
+          <label htmlFor="root-password">Password</label>
+          <input
+            className="input"
+            id="root-password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
         </div>
+        {error && <div className="login-error" role="alert">{error}</div>}
+        <button className="btn btn-primary" type="submit" disabled={submitting}>
+          {submitting ? 'Signing in…' : 'Sign in securely'}
+        </button>
+      </form>
+      <div className="helper">
+        Direct portals:{' '}
+        <a href="/student" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/student</a>,{' '}
+        <a href="/library" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/library</a>,{' '}
+        <a href="/parent" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/parent</a>,{' '}
+        <a href="/admin" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/admin</a>.
       </div>
-    </div>
+    </SwissAuthCard>
   );
 }
 

@@ -1,36 +1,86 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import type { FormEvent } from 'react';
+import {
+  DialogModal,
+  EmptyState,
+  FilterToolbar,
+  FormField,
+  InlineNotice,
+  PageHeader,
+  PaginationBar,
+  PortalShell,
+  SectionBlock,
+  StatStrip,
+  StatusBadge,
+  SwissAuthCard,
+  SwissIcon,
+  type NavGroupSpec,
+  type PortalSwitchOption,
+  type SwissIconName,
+} from '../../../../shared/components/src';
 import { AdminNotificationsView, AdminReportsView, GatePassesView } from './AdminIntegrationViews';
 
 type Assignment = { role: string; departmentId?: string; classId?: string };
 type CurrentUser = { id: string; displayName: string; loginId: string; assignments: Assignment[]; mustChangePassword: boolean };
 type Metric = { value: number | null; note: string; trend?: string; percent?: number | null };
-type DashboardData = { students: Metric; faculty: Metric; departments: Metric; courses: Metric; feeCollection: Metric; pendingFees: Metric; attendance: Metric; examinations: Metric; recentActivity: AuditEntry[]; notifications: Notice[] };
+type DashboardData = {
+  students: Metric;
+  faculty: Metric;
+  departments: Metric;
+  courses: Metric;
+  feeCollection: Metric;
+  pendingFees: Metric;
+  attendance: Metric;
+  examinations: Metric;
+  recentActivity: AuditEntry[];
+  notifications: Notice[];
+};
 type Department = { _id: string; code: string; name: string; description?: string; status: 'active' | 'inactive'; facultyCount?: number; hodName?: string };
 type UserRecord = { _id: string; loginId: string; displayName: string; email?: string; studentId?: string; assignments: Assignment[]; status: 'active' | 'inactive'; createdAt: string };
 type AuditEntry = { _id: string; action: string; actorLabel: string; targetLabel?: string; createdAt: string; summary: string };
 type Notice = { title: string; message: string; tone: 'info' | 'warning' };
-type Section = 'Dashboard' | 'Users & Roles' | 'Students' | 'Faculty' | 'Departments' | 'Finance overview' | 'Academics' | 'Timetable' | 'Attendance' | 'Examinations' | 'Gate passes' | 'Notifications' | 'Reports' | 'System settings' | 'Audit logs';
+type Section =
+  | 'Dashboard'
+  | 'Users & Roles'
+  | 'Students'
+  | 'Faculty'
+  | 'Departments'
+  | 'Finance overview'
+  | 'Academics'
+  | 'Timetable'
+  | 'Attendance'
+  | 'Examinations'
+  | 'Gate passes'
+  | 'Notifications'
+  | 'Reports'
+  | 'System settings'
+  | 'Audit logs';
 type ApiEnvelope<T> = { data: T; error?: string; message?: string };
 
-const menu: { section: Section; icon: string; group: 'overview' | 'management' | 'operations' | 'system' }[] = [
-  { section: 'Dashboard', icon: '⌂', group: 'overview' },
-  { section: 'Users & Roles', icon: '♙', group: 'management' },
-  { section: 'Students', icon: '▣', group: 'management' },
-  { section: 'Faculty', icon: '♧', group: 'management' },
-  { section: 'Departments', icon: '▦', group: 'management' },
-  { section: 'Finance overview', icon: '₹', group: 'management' },
-  { section: 'Academics', icon: '▤', group: 'management' },
-  { section: 'Timetable', icon: '▦', group: 'operations' },
-  { section: 'Attendance', icon: '◷', group: 'operations' },
-  { section: 'Examinations', icon: '✎', group: 'operations' },
-  { section: 'Gate passes', icon: '⇥', group: 'operations' },
-  { section: 'Notifications', icon: '♧', group: 'operations' },
-  { section: 'Reports', icon: '▥', group: 'operations' },
-  { section: 'System settings', icon: '⚙', group: 'system' },
-  { section: 'Audit logs', icon: '◉', group: 'system' },
+const menu: { section: Section; icon: SwissIconName; group: 'overview' | 'management' | 'operations' | 'system' }[] = [
+  { section: 'Dashboard', icon: 'home', group: 'overview' },
+  { section: 'Users & Roles', icon: 'users', group: 'management' },
+  { section: 'Students', icon: 'student', group: 'management' },
+  { section: 'Faculty', icon: 'faculty', group: 'management' },
+  { section: 'Departments', icon: 'department', group: 'management' },
+  { section: 'Finance overview', icon: 'finance', group: 'management' },
+  { section: 'Academics', icon: 'academics', group: 'management' },
+  { section: 'Timetable', icon: 'calendar', group: 'operations' },
+  { section: 'Attendance', icon: 'clock', group: 'operations' },
+  { section: 'Examinations', icon: 'exam', group: 'operations' },
+  { section: 'Gate passes', icon: 'gatepass', group: 'operations' },
+  { section: 'Notifications', icon: 'bell', group: 'operations' },
+  { section: 'Reports', icon: 'report', group: 'operations' },
+  { section: 'System settings', icon: 'settings', group: 'system' },
+  { section: 'Audit logs', icon: 'audit', group: 'system' },
 ];
 
+/**
+ * Purpose: Execute an authenticated JSON request against the shared API with CSRF headers on mutations.
+ * Inputs: path relative to /api, csrf token string, and optional RequestInit.
+ * Outputs: Resolved response payload typed as T.
+ * Side Effects: Performs network request with session cookies.
+ */
 async function request<T>(path: string, csrf: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method ?? 'GET').toUpperCase();
   const headers = new Headers(init.headers);
@@ -42,16 +92,33 @@ async function request<T>(path: string, csrf: string, init: RequestInit = {}): P
   return body.data;
 }
 
-function Icon({ children }: { children: string }) { return <span className="nav-icon" aria-hidden="true">{children}</span>; }
-function Brand() { return <div className="brand"><div className="brand-mark">C</div><div><div className="brand-name">CampusOS</div><div className="brand-sub">College ERP</div></div></div>; }
-function MetricCard({ label, metric, icon, tint }: { label: string; metric: Metric; icon: string; tint: string }) {
-  return <article className="metric-card"><div className="metric-top"><span className="metric-label">{label}</span><span className="metric-icon" style={{ background: tint }}>{icon}</span></div><div className="metric-number">{metric.value === null ? '—' : metric.value.toLocaleString()}</div><div className="metric-foot">{metric.trend && <span className="trend">{metric.trend}</span>} {metric.note}</div></article>;
+/**
+ * Purpose: Extract 1-2 uppercase initials from a user display name.
+ * Inputs: User display name string.
+ * Outputs: Initials string.
+ * Side Effects: None.
+ */
+function initials(name: string): string {
+  return name.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('');
 }
-function StatusPill({ status }: { status: string }) { return <span className={`status-pill ${status === 'inactive' ? 'inactive' : status === 'pending' ? 'pending' : ''}`}>{status}</span>; }
-function initials(name: string) { return name.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join(''); }
-function formatDate(value: string) { return new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); }
 
-export default function AdminPortal() {
+/**
+ * Purpose: Format an ISO timestamp into a short institutional date string.
+ * Inputs: ISO timestamp string.
+ * Outputs: Formatted date string.
+ * Side Effects: None.
+ */
+function formatDate(value: string): string {
+  return new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/**
+ * Purpose: Render the Administration Portal reference implementation on the Swiss Academic Design System.
+ * Inputs: Optional portalSwitcher array for integrated topbar navigation across ERP portals.
+ * Outputs: Full Administration Portal JSX tree.
+ * Side Effects: Manages session auth, CSRF tokens, and scoped Admin API requests.
+ */
+export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: PortalSwitchOption[] }) {
   const [csrf, setCsrf] = useState('');
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [section, setSection] = useState<Section>('Dashboard');
@@ -60,130 +127,1291 @@ export default function AdminPortal() {
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [toast, setToast] = useState('');
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [dataRefresh, setDataRefresh] = useState(0);
-  const flash = useCallback((message: string) => { setToast(message); window.setTimeout(() => setToast(''), 3200); }, []);
+
+  const flash = useCallback((message: string) => {
+    setToast(message);
+    window.setTimeout(() => setToast(''), 3200);
+  }, []);
+
   const refreshSession = useCallback(async () => {
     const token = await request<{ token: string }>('/auth/csrf', '');
     setCsrf(token.token);
-    try { setUser(await request<CurrentUser>('/auth/me', token.token)); }
-    catch { setUser(null); }
-    finally { setLoadingSession(false); }
+    try {
+      setUser(await request<CurrentUser>('/auth/me', token.token));
+    } catch {
+      setUser(null);
+    } finally {
+      setLoadingSession(false);
+    }
   }, []);
-  useEffect(() => { void refreshSession().catch(() => setLoadingSession(false)); }, [refreshSession]);
-  useEffect(() => { if (user?.assignments.some((entry) => entry.role === 'CLASS_MENTOR') && !user.assignments.some((entry) => ['IT_CELL_ADMIN','PRINCIPAL','DEAN','HOD'].includes(entry.role)) && section === 'Dashboard') setSection('Users & Roles'); }, [user, section]);
-  async function handleLogin(event: FormEvent) { event.preventDefault(); setLoginError(''); try { await request('/auth/login', csrf, { method: 'POST', body: JSON.stringify({ loginId, password }) }); setPassword(''); await refreshSession(); } catch (error) { setLoginError(error instanceof Error ? error.message : 'Sign in failed.'); } }
-  async function handleLogout() { try { await request('/auth/logout', csrf, { method: 'POST' }); } finally { setUser(null); setSection('Dashboard'); } }
-  if (loadingSession) return <div className="login-wrap"><div className="login-card"><Brand /><p>Checking your secure session…</p></div></div>;
-  if (!user) return <div className="login-wrap"><div className="login-card"><Brand /><h1>Welcome back</h1><p>Sign in with your college account to continue.</p><form className="login-form" onSubmit={handleLogin}><div className="field"><label htmlFor="loginId">Login ID</label><input className="input" id="loginId" autoComplete="username" value={loginId} onChange={(event) => setLoginId(event.target.value)} required /></div><div className="field"><label htmlFor="password">Password</label><input className="input" id="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></div>{loginError && <div className="login-error" role="alert">{loginError}</div>}<button className="btn btn-primary" type="submit">Sign in securely</button></form><div className="helper">Access is managed by your college IT Cell. Contact them if your account is inactive or you need a password reset.</div></div></div>;
-  if (user.mustChangePassword) return <PasswordChange csrf={csrf} onChanged={() => void refreshSession()} onSignOut={() => void handleLogout()} />;
+
+  useEffect(() => {
+    void refreshSession().catch(() => setLoadingSession(false));
+  }, [refreshSession]);
+
+  useEffect(() => {
+    if (
+      user?.assignments.some((entry) => entry.role === 'CLASS_MENTOR') &&
+      !user.assignments.some((entry) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD'].includes(entry.role)) &&
+      section === 'Dashboard'
+    ) {
+      setSection('Users & Roles');
+    }
+  }, [user, section]);
+
+  /**
+   * Purpose: Submit administrator credentials to establish a server-side session.
+   * Inputs: React FormEvent.
+   * Outputs: Promise<void>.
+   * Side Effects: Posts to /api/auth/login and refreshes session state.
+   */
+  async function handleLogin(event: FormEvent) {
+    event.preventDefault();
+    setLoginError('');
+    try {
+      await request('/auth/login', csrf, { method: 'POST', body: JSON.stringify({ loginId, password }) });
+      setPassword('');
+      await refreshSession();
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : 'Sign in failed.');
+    }
+  }
+
+  /**
+   * Purpose: Destroy the authenticated session and reset portal state.
+   * Inputs: None.
+   * Outputs: Promise<void>.
+   * Side Effects: Posts to /api/auth/logout and clears user state.
+   */
+  async function handleLogout() {
+    try {
+      await request('/auth/logout', csrf, { method: 'POST' });
+    } finally {
+      setUser(null);
+      setSection('Dashboard');
+    }
+  }
+
+  if (loadingSession) {
+    return (
+      <SwissAuthCard portalLabel="Administration">
+        <p>Checking your secure session…</p>
+      </SwissAuthCard>
+    );
+  }
+
+  if (!user) {
+    return (
+      <SwissAuthCard portalLabel="Administration">
+        <h1>Welcome back</h1>
+        <p>Sign in with your institutional account to continue.</p>
+        <form className="login-form" onSubmit={handleLogin}>
+          <div className="field">
+            <label htmlFor="loginId">Login ID</label>
+            <input
+              className="input"
+              id="loginId"
+              autoComplete="username"
+              value={loginId}
+              onChange={(event) => setLoginId(event.target.value)}
+              required
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="password">Password</label>
+            <input
+              className="input"
+              id="password"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+            />
+          </div>
+          {loginError && <div className="login-error" role="alert">{loginError}</div>}
+          <button className="btn btn-primary" type="submit">Sign in securely</button>
+        </form>
+        <div className="helper">
+          Access is managed by your college IT Cell. Contact them if your account is inactive or you need a password reset.
+        </div>
+      </SwissAuthCard>
+    );
+  }
+
+  if (user.mustChangePassword) {
+    return <PasswordChange csrf={csrf} onChanged={() => void refreshSession()} onSignOut={() => void handleLogout()} />;
+  }
 
   const assignments = user.assignments ?? [];
   const topRole = assignments[0]?.role?.replaceAll('_', ' ') ?? 'COLLEGE STAFF';
-  const canUseAdminPortal = assignments.some((entry) => ['IT_CELL_ADMIN','PRINCIPAL','DEAN','HOD'].includes(entry.role));
+  const canUseAdminPortal = assignments.some((entry) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD'].includes(entry.role));
   const isClassMentor = assignments.some((entry) => entry.role === 'CLASS_MENTOR');
-  const visibleMenu = menu.filter((item) => canUseAdminPortal ? (item.section !== 'System settings' || assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')) : isClassMentor && ['Users & Roles','Students','Gate passes','Notifications'].includes(item.section));
-  function changeSection(next: Section) { setSection(next); setQuery(''); setMobileOpen(false); }
-  function afterChange(message: string) { flash(message); setDataRefresh((value) => value + 1); }
-  if (!canUseAdminPortal && !isClassMentor) return <div className="login-wrap"><div className="login-card"><Brand /><h1>Admin access unavailable</h1><p>Your account does not have an Admin Portal role. Sign out and use the portal assigned to you.</p><button className="btn" onClick={() => void handleLogout()}>Sign out</button></div></div>;
-  return <div className="app-shell">
-    <div className={`mobile-overlay ${mobileOpen ? 'show' : ''}`} onClick={() => setMobileOpen(false)} />
-    <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}><Brand />
-      <div className="nav-label">Overview</div><nav className="nav-list">{visibleMenu.filter((item) => item.group === 'overview').map((item) => <NavButton key={item.section} item={item} active={section === item.section} onClick={() => changeSection(item.section)} />)}</nav>
-      <div className="nav-label">Management</div><nav className="nav-list">{visibleMenu.filter((item) => item.group === 'management').map((item) => <NavButton key={item.section} item={item} active={section === item.section} onClick={() => changeSection(item.section)} />)}</nav>
-      <div className="nav-label">Operations</div><nav className="nav-list">{visibleMenu.filter((item) => item.group === 'operations').map((item) => <NavButton key={item.section} item={item} active={section === item.section} onClick={() => changeSection(item.section)} />)}</nav>
-      <div className="nav-label">System</div><nav className="nav-list">{visibleMenu.filter((item) => item.group === 'system').map((item) => <NavButton key={item.section} item={item} active={section === item.section} onClick={() => changeSection(item.section)} />)}</nav>
-      <div className="sidebar-bottom"><div className="campus-chip"><div className="campus-avatar">✦</div><div><div className="campus-title">College workspace</div><div className="campus-caption">Administration console</div></div></div></div>
-    </aside>
-    <main className="main"><header className="topbar"><div style={{ display: 'flex', alignItems: 'center', gap: 12 }}><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileOpen(true)}>☰</button><div className="crumb">Administration <span style={{ color: '#c2cad4', padding: '0 7px' }}>/</span><strong>{section}</strong></div></div><div className="top-actions"><label className="searchbox"><span>⌕</span><input aria-label="Search current page" placeholder="Search this page" value={query} onChange={(event) => setQuery(event.target.value)} /></label><button className="icon-button" aria-label="Notifications" onClick={() => changeSection('Notifications')}>♧<i className="notify-dot" /></button><span className="top-divider" /><div className="user-menu"><div className="user-avatar">{initials(user.displayName)}</div><div className="user-copy"><div className="user-name">{user.displayName}</div><div className="user-role">{topRole}</div></div><button className="table-action" aria-label="Sign out" title="Sign out" onClick={() => void handleLogout()}>⌄</button></div></div></header>
-      <div className="content">{section === 'Dashboard' && canUseAdminPortal && <Dashboard csrf={csrf} refresh={dataRefresh} onNavigate={changeSection} />}
-        {section === 'Departments' && <Departments csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />}
-        {(section === 'Users & Roles' || section === 'Students' || section === 'Faculty') && <Users csrf={csrf} query={query} refresh={dataRefresh} section={section} user={user} onChanged={afterChange} />}
-        {section === 'Audit logs' && <AuditLogs csrf={csrf} query={query} refresh={dataRefresh} />}
-        {section === 'System settings' && <Settings csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
-        {section === 'Gate passes' && <GatePassesView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />}
-        {section === 'Notifications' && <AdminNotificationsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
-        {section === 'Reports' && canUseAdminPortal && <AdminReportsView csrf={csrf} refresh={dataRefresh} />}
-        {section !== 'Dashboard' && section !== 'Departments' && section !== 'Users & Roles' && section !== 'Students' && section !== 'Faculty' && section !== 'Audit logs' && section !== 'System settings' && section !== 'Gate passes' && section !== 'Notifications' && (section !== 'Reports' || !canUseAdminPortal) && <IntegrationView section={section} />}
-      </div>
-    </main>{toast && <div className="toast" role="status">{toast}</div>}
-  </div>;
+  const visibleMenu = menu.filter((item) =>
+    canUseAdminPortal
+      ? item.section !== 'System settings' || assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')
+      : isClassMentor && ['Users & Roles', 'Students', 'Gate passes', 'Notifications'].includes(item.section),
+  );
+
+  if (!canUseAdminPortal && !isClassMentor) {
+    return (
+      <SwissAuthCard portalLabel="Administration">
+        <h1>Admin access unavailable</h1>
+        <p>Your account does not have an Admin Portal role. Sign out and use the portal assigned to you.</p>
+        <button className="btn" onClick={() => void handleLogout()}>Sign out</button>
+      </SwissAuthCard>
+    );
+  }
+
+  const navGroups: NavGroupSpec[] = [
+    {
+      label: 'Overview',
+      items: visibleMenu.filter((i) => i.group === 'overview').map((i) => ({ id: i.section, label: i.section, icon: i.icon })),
+    },
+    {
+      label: 'Management',
+      items: visibleMenu.filter((i) => i.group === 'management').map((i) => ({ id: i.section, label: i.section, icon: i.icon })),
+    },
+    {
+      label: 'Operations',
+      items: visibleMenu.filter((i) => i.group === 'operations').map((i) => ({ id: i.section, label: i.section, icon: i.icon })),
+    },
+    {
+      label: 'System',
+      items: visibleMenu.filter((i) => i.group === 'system').map((i) => ({ id: i.section, label: i.section, icon: i.icon })),
+    },
+  ];
+
+  function changeSection(next: Section) {
+    setSection(next);
+    setQuery('');
+  }
+
+  function afterChange(message: string) {
+    flash(message);
+    setDataRefresh((value) => value + 1);
+  }
+
+  return (
+    <PortalShell
+      portalLabel="Administration"
+      breadcrumbRoot="Administration"
+      breadcrumbCurrent={section}
+      navGroups={navGroups}
+      activeNavId={section}
+      onSelectNav={(id) => changeSection(id as Section)}
+      footerTitle="College Workspace"
+      footerCaption="Administration console"
+      searchQuery={query}
+      onSearchChange={setQuery}
+      searchPlaceholder="Search this page"
+      portalSwitcher={portalSwitcher}
+      onNotificationsClick={() => changeSection('Notifications')}
+      hasUnreadNotifications
+      userName={user.displayName}
+      userRole={topRole}
+      onSignOut={() => void handleLogout()}
+      toast={toast}
+    >
+      {section === 'Dashboard' && canUseAdminPortal && <Dashboard csrf={csrf} refresh={dataRefresh} onNavigate={changeSection} />}
+      {section === 'Departments' && <Departments csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />}
+      {(section === 'Users & Roles' || section === 'Students' || section === 'Faculty') && (
+        <Users csrf={csrf} query={query} refresh={dataRefresh} section={section} user={user} onChanged={afterChange} />
+      )}
+      {section === 'Audit logs' && <AuditLogs csrf={csrf} query={query} refresh={dataRefresh} />}
+      {section === 'System settings' && <Settings csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
+      {section === 'Gate passes' && <GatePassesView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />}
+      {section === 'Notifications' && <AdminNotificationsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
+      {section === 'Reports' && canUseAdminPortal && <AdminReportsView csrf={csrf} refresh={dataRefresh} />}
+      {section !== 'Dashboard' &&
+        section !== 'Departments' &&
+        section !== 'Users & Roles' &&
+        section !== 'Students' &&
+        section !== 'Faculty' &&
+        section !== 'Audit logs' &&
+        section !== 'System settings' &&
+        section !== 'Gate passes' &&
+        section !== 'Notifications' &&
+        (section !== 'Reports' || !canUseAdminPortal) && <IntegrationView section={section} />}
+    </PortalShell>
+  );
 }
 
+/**
+ * Purpose: Enforce temporary password replacement before unlocking the Administration Portal.
+ * Inputs: CSRF token, onChanged callback, and onSignOut callback.
+ * Outputs: PasswordChange form wrapped in SwissAuthCard.
+ * Side Effects: Sends POST /api/auth/change-password.
+ */
 function PasswordChange({ csrf, onChanged, onSignOut }: { csrf: string; onChanged: () => void; onSignOut: () => void }) {
-  const [currentPassword, setCurrentPassword] = useState(''); const [newPassword, setNewPassword] = useState(''); const [confirmPassword, setConfirmPassword] = useState(''); const [error, setError] = useState(''); const [saving, setSaving] = useState(false);
-  async function submit(event: FormEvent) { event.preventDefault(); setError(''); if (newPassword !== confirmPassword) { setError('The new passwords do not match.'); return; } setSaving(true); try { await request('/auth/change-password', csrf, { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }); onChanged(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Password update failed.'); } finally { setSaving(false); } }
-  return <div className="login-wrap"><div className="login-card"><Brand /><h1>Set a new password</h1><p>Your temporary password must be replaced before using the portal.</p><form className="login-form" onSubmit={submit}><div className="field"><label>Temporary password</label><input className="input" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required /></div><div className="field"><label>New password</label><input className="input" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required /><span className="helper">Use at least 12 characters, including upper- and lower-case letters and a number.</span></div><div className="field"><label>Confirm new password</label><input className="input" type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required /></div>{error && <div className="login-error" role="alert">{error}</div>}<button className="btn btn-primary" disabled={saving}>{saving ? 'Updating…' : 'Update password'}</button><button type="button" className="btn" onClick={onSignOut}>Sign out</button></form></div></div>;
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError('');
+    if (newPassword !== confirmPassword) {
+      setError('The new passwords do not match.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await request('/auth/change-password', csrf, { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) });
+      onChanged();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Password update failed.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SwissAuthCard portalLabel="Administration">
+      <h1>Set a new password</h1>
+      <p>Your temporary password must be replaced before using the portal.</p>
+      <form className="login-form" onSubmit={submit}>
+        <FormField label="Temporary password">
+          <input className="input" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required />
+        </FormField>
+        <FormField label="New password">
+          <input className="input" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required />
+          <span className="helper">Use at least 12 characters, including upper- and lower-case letters and a number.</span>
+        </FormField>
+        <FormField label="Confirm new password">
+          <input className="input" type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required />
+        </FormField>
+        {error && <div className="login-error" role="alert">{error}</div>}
+        <button className="btn btn-primary" disabled={saving}>{saving ? 'Updating…' : 'Update password'}</button>
+        <button type="button" className="btn" onClick={onSignOut}>Sign out</button>
+      </form>
+    </SwissAuthCard>
+  );
 }
 
-function NavButton({ item, active, onClick }: { item: (typeof menu)[number]; active: boolean; onClick: () => void }) { return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick}><Icon>{item.icon}</Icon>{item.section}</button>; }
-function PageHeading({ title, subtitle, actions }: { title: string; subtitle: string; actions?: ReactNode }) { return <div className="page-heading"><div><div className="eyebrow">COLLEGE ADMINISTRATION</div><h1 className="page-title">{title}</h1><p className="page-subtitle">{subtitle}</p></div>{actions && <div className="heading-actions">{actions}</div>}</div>; }
-
+/**
+ * Purpose: Render the Admin Dashboard using the Swiss editorial StatStrip and asymmetric 12-column grid.
+ * Inputs: CSRF token, refresh counter, and onNavigate callback.
+ * Outputs: Dashboard JSX element.
+ * Side Effects: Fetches /api/admin/dashboard.
+ */
 function Dashboard({ csrf, refresh, onNavigate }: { csrf: string; refresh: number; onNavigate: (section: Section) => void }) {
-  const [data, setData] = useState<DashboardData | null>(null); const [error, setError] = useState('');
-  useEffect(() => { request<DashboardData>('/admin/dashboard', csrf).then(setData).catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load dashboard.')); }, [csrf, refresh]);
-  return <><PageHeading title="Good morning" subtitle="Here’s the latest overview of your college operations." actions={<><button className="btn" onClick={() => window.print()}>↧ &nbsp;Export overview</button><button className="btn btn-primary" onClick={() => onNavigate('Users & Roles')}>＋ &nbsp;Add user</button></>} />
-    {error && <div className="notice-banner warn">Dashboard data could not be loaded: {error}. Check the API connection or sign in again.</div>}
-    {!data ? <div className="panel empty-state">Loading college overview…</div> : <>
-      <div className="metric-grid"><MetricCard label="Student accounts" metric={data.students} icon="♙" tint="#e8f4ff" /><MetricCard label="Total faculty" metric={data.faculty} icon="♧" tint="#eff2ff" /><MetricCard label="Departments" metric={data.departments} icon="▦" tint="#e8f8f1" /><MetricCard label="Active courses" metric={data.courses} icon="▤" tint="#fff4e8" /></div>
-      <div className="dashboard-grid"><section className="panel"><div className="panel-heading"><div><div className="panel-title">Fee collection overview</div><div className="panel-caption">Current academic session · Finance module</div></div><button className="btn" onClick={() => onNavigate('Finance overview')}>View report&nbsp; →</button></div><div className="collection-amount">{data.feeCollection.value === null ? 'Not connected' : `₹${data.feeCollection.value.toLocaleString('en-IN')}`}</div><div className="collection-caption">{data.feeCollection.note}</div><div className="progress-list"><ProgressRow label="Collected" percent={data.feeCollection.percent ?? 0} value={data.feeCollection.percent === null || data.feeCollection.percent === undefined ? '—' : `${data.feeCollection.percent}%`} /><ProgressRow label="Pending fees" percent={data.pendingFees.percent ?? 0} value={data.pendingFees.value === null ? '—' : `₹${data.pendingFees.value.toLocaleString('en-IN')}`} color="orange" /></div></section>
-        <section className="panel"><div className="panel-heading"><div><div className="panel-title">Attendance overview</div><div className="panel-caption">Today · Across departments</div></div><button className="btn" onClick={() => onNavigate('Attendance')}>Details&nbsp; →</button></div>{data.attendance.value === null ? <ModuleUnavailable title="Attendance module not connected" copy={data.attendance.note} /> : <><div className="collection-amount">{data.attendance.value}%</div><div className="collection-caption">College-wide attendance rate</div><div className="progress-list"><ProgressRow label="Present" percent={data.attendance.value} value={`${data.attendance.value}%`} /><ProgressRow label="Absent" percent={100 - data.attendance.value} value={`${100 - data.attendance.value}%`} color="orange" /></div></>}</section>
-      </div>
-      <div className="lower-grid"><section className="panel table-panel"><div className="panel-heading"><div><div className="panel-title">Departments</div><div className="panel-caption">Current department directory</div></div><button className="btn" onClick={() => onNavigate('Departments')}>Manage&nbsp; →</button></div><DepartmentPreview csrf={csrf} refresh={refresh} /></section><section className="panel"><div className="panel-heading"><div><div className="panel-title">Recent activity</div><div className="panel-caption">Audited administrative changes</div></div><button className="btn" onClick={() => onNavigate('Audit logs')}>View all&nbsp; →</button></div>{data.recentActivity.length ? <div className="activity-list">{data.recentActivity.slice(0, 5).map((entry) => <Activity key={entry._id} item={entry} />)}</div> : <ModuleUnavailable title="No recent activity" copy="Administrative changes will appear here after they are recorded." />}</section></div>
-      <div className="lower-grid"><section className="panel"><div className="panel-heading"><div><div className="panel-title">Examination overview</div><div className="panel-caption">Schedules and publication status</div></div><button className="btn" onClick={() => onNavigate('Examinations')}>Open exams&nbsp; →</button></div>{data.examinations.value === null ? <ModuleUnavailable title="Examination module not connected" copy={data.examinations.note} /> : <div className="collection-amount">{data.examinations.value} active</div>}</section><section className="panel"><div className="panel-heading"><div><div className="panel-title">Important notifications</div><div className="panel-caption">College-wide announcements</div></div><button className="btn" onClick={() => onNavigate('Notifications')}>Manage&nbsp; →</button></div><div className="notifications">{data.notifications.map((notice) => <NoticeItem key={notice.title} item={notice} />)}</div></section></div>
-    </>}</>;
-}
-function ProgressRow({ label, percent, value, color }: { label: string; percent: number; value: string; color?: string }) { return <div className="progress-item"><span>{label}</span><div className="progress-track"><div className={`progress-fill ${color ?? ''}`} style={{ width: `${percent}%` }} /></div><span className="progress-value">{value}</span></div>; }
-function ModuleUnavailable({ title, copy }: { title: string; copy: string }) { return <div className="module-missing"><div><div style={{ fontSize: 20 }}>↗</div><strong>{title}</strong><span>{copy}</span></div></div>; }
-function Activity({ item }: { item: AuditEntry }) { return <div className="activity-row"><div className="activity-icon">✓</div><div><div className="activity-title"><strong>{item.actorLabel}</strong> {item.summary}</div><div className="activity-time">{formatDate(item.createdAt)}</div></div></div>; }
-function NoticeItem({ item }: { item: Notice }) { return <div className="notice"><div className="notice-mark">{item.tone === 'warning' ? '!' : 'i'}</div><div><div className="notice-title">{item.title}</div><div className="notice-copy">{item.message}</div></div></div>; }
-function DepartmentPreview({ csrf, refresh }: { csrf: string; refresh: number }) { const [items, setItems] = useState<Department[]>([]); useEffect(() => { request<{ items: Department[] }>('/admin/departments?limit=5', csrf).then((result) => setItems(result.items)).catch(() => setItems([])); }, [csrf, refresh]); return <div className="table-wrap"><table className="data-table"><thead><tr><th>Department</th><th>HOD</th><th>Status</th></tr></thead><tbody>{items.map((item) => <tr key={item._id}><td><div className="primary-text">{item.name}</div><div className="secondary-text">{item.code}</div></td><td>{item.hodName || '—'}</td><td><StatusPill status={item.status} /></td></tr>)}</tbody></table>{!items.length && <div className="empty-state">No departments have been added yet.</div>}</div>; }
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [error, setError] = useState('');
 
+  useEffect(() => {
+    request<DashboardData>('/admin/dashboard', csrf)
+      .then(setData)
+      .catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load dashboard.'));
+  }, [csrf, refresh]);
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="INSTITUTIONAL ADMINISTRATION"
+        title="Overview"
+        subtitle="Scoped administrative metrics, department governance, and audit activity."
+        actions={
+          <>
+            <button type="button" className="btn" onClick={() => window.print()}>
+              <SwissIcon name="download" size={14} />
+              Export overview
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => onNavigate('Users & Roles')}>
+              <SwissIcon name="plus" size={14} />
+              Add user
+            </button>
+          </>
+        }
+      />
+
+      {error && <InlineNotice tone="warning">Dashboard data could not be loaded: {error}. Check the API connection or sign in again.</InlineNotice>}
+
+      {!data ? (
+        <SectionBlock title="Institutional snapshot">
+          <EmptyState message="Loading college overview…" />
+        </SectionBlock>
+      ) : (
+        <>
+          <StatStrip
+            items={[
+              {
+                label: 'Student accounts',
+                value: data.students.value === null ? '—' : data.students.value.toLocaleString(),
+                note: data.students.note,
+                trend: data.students.trend,
+              },
+              {
+                label: 'Active faculty',
+                value: data.faculty.value === null ? '—' : data.faculty.value.toLocaleString(),
+                note: data.faculty.note,
+                trend: data.faculty.trend,
+              },
+              {
+                label: 'Departments',
+                value: data.departments.value === null ? '—' : data.departments.value.toLocaleString(),
+                note: data.departments.note,
+                trend: data.departments.trend,
+              },
+              {
+                label: 'Active courses',
+                value: data.courses.value === null ? '—' : data.courses.value.toLocaleString(),
+                note: data.courses.note,
+                trend: data.courses.trend,
+              },
+            ]}
+          />
+
+          <div className="swiss-grid-12">
+            <div className="col-8">
+              <SectionBlock
+                title="Department directory"
+                caption="Active academic units and assigned Heads of Department"
+                action={
+                  <button type="button" className="btn btn-sm" onClick={() => onNavigate('Departments')}>
+                    Manage
+                    <SwissIcon name="arrowRight" size={13} />
+                  </button>
+                }
+                flushBody
+              >
+                <DepartmentPreview csrf={csrf} refresh={refresh} />
+              </SectionBlock>
+            </div>
+
+            <div className="col-4">
+              <SectionBlock
+                title="Recent audit stream"
+                caption="Sensitive administrative mutations"
+                action={
+                  <button type="button" className="btn btn-sm" onClick={() => onNavigate('Audit logs')}>
+                    View all
+                    <SwissIcon name="arrowRight" size={13} />
+                  </button>
+                }
+                flushBody
+              >
+                {data.recentActivity.length ? (
+                  <div className="activity-list">
+                    {data.recentActivity.slice(0, 5).map((entry) => (
+                      <div key={entry._id} className="activity-row">
+                        <div className="activity-icon" aria-hidden="true">
+                          <SwissIcon name="check" size={13} />
+                        </div>
+                        <div>
+                          <div className="activity-title">
+                            <strong>{entry.actorLabel}</strong> {entry.summary}
+                          </div>
+                          <div className="activity-time">{formatDate(entry.createdAt)}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <EmptyState message="No recent activity" detail="Administrative changes will appear here once recorded." />
+                )}
+              </SectionBlock>
+            </div>
+          </div>
+
+          <div className="swiss-grid-12">
+            <div className="col-7">
+              <SectionBlock
+                title="Connected institutional operations"
+                caption="Live module feeds vs. unintegrated module endpoints"
+                action={
+                  <button type="button" className="btn btn-sm" onClick={() => onNavigate('Reports')}>
+                    Full report
+                    <SwissIcon name="arrowRight" size={13} />
+                  </button>
+                }
+                flushBody
+              >
+                <div className="ops-list">
+                  <div className="ops-row">
+                    <div>
+                      <div className="ops-title">Fee collection overview</div>
+                      <div className="ops-copy">{data.feeCollection.note}</div>
+                    </div>
+                    <div className="ops-value tabular-nums">
+                      {data.feeCollection.value === null ? 'Not connected' : `₹${data.feeCollection.value.toLocaleString('en-IN')}`}
+                    </div>
+                  </div>
+                  <div className="ops-row">
+                    <div>
+                      <div className="ops-title">Attendance oversight</div>
+                      <div className="ops-copy">{data.attendance.note}</div>
+                    </div>
+                    <div className="ops-value tabular-nums">
+                      {data.attendance.value === null ? 'Not connected' : `${data.attendance.value}%`}
+                    </div>
+                  </div>
+                  <div className="ops-row">
+                    <div>
+                      <div className="ops-title">Examination schedules &amp; publication</div>
+                      <div className="ops-copy">{data.examinations.note}</div>
+                    </div>
+                    <div className="ops-value tabular-nums">
+                      {data.examinations.value === null ? 'Not connected' : `${data.examinations.value} active`}
+                    </div>
+                  </div>
+                </div>
+              </SectionBlock>
+            </div>
+
+            <div className="col-5">
+              <SectionBlock
+                title="System notices"
+                caption="Platform & integration advisories"
+                action={
+                  <button type="button" className="btn btn-sm" onClick={() => onNavigate('Notifications')}>
+                    Manage
+                    <SwissIcon name="arrowRight" size={13} />
+                  </button>
+                }
+              >
+                <div className="notifications">
+                  {data.notifications.map((notice) => (
+                    <div key={notice.title} className={`notice ${notice.tone === 'warning' ? 'warning' : ''}`}>
+                      <div className="notice-mark" aria-hidden="true">
+                        <SwissIcon name={notice.tone === 'warning' ? 'alert' : 'info'} size={13} />
+                      </div>
+                      <div>
+                        <div className="notice-title">{notice.title}</div>
+                        <div className="notice-copy">{notice.message}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </SectionBlock>
+            </div>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+/**
+ * Purpose: Render the compact department summary table inside the Dashboard section.
+ * Inputs: CSRF token and refresh counter.
+ * Outputs: Ruled DataTable JSX element.
+ * Side Effects: Fetches /api/admin/departments?limit=5.
+ */
+function DepartmentPreview({ csrf, refresh }: { csrf: string; refresh: number }) {
+  const [items, setItems] = useState<Department[]>([]);
+  useEffect(() => {
+    request<{ items: Department[] }>('/admin/departments?limit=5', csrf)
+      .then((result) => setItems(result.items))
+      .catch(() => setItems([]));
+  }, [csrf, refresh]);
+
+  return (
+    <div className="table-wrap">
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>Department</th>
+            <th>Code</th>
+            <th>HOD</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => (
+            <tr key={item._id}>
+              <td className="primary-text">{item.name}</td>
+              <td className="tabular-nums">{item.code}</td>
+              <td>{item.hodName || '—'}</td>
+              <td><StatusBadge status={item.status} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!items.length && <EmptyState message="No departments have been added yet." />}
+    </div>
+  );
+}
+
+/**
+ * Purpose: Manage departments (create, edit, activate/deactivate, assign HOD) within the actor's authorized scope.
+ * Inputs: CSRF token, search query, refresh counter, and onChanged callback.
+ * Outputs: Departments management JSX element.
+ * Side Effects: Calls /api/admin/departments endpoints.
+ */
 function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query: string; refresh: number; onChanged: (message: string) => void }) {
-  const [items, setItems] = useState<Department[]>([]); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [modal, setModal] = useState(false); const [name, setName] = useState(''); const [code, setCode] = useState(''); const [description, setDescription] = useState(''); const [saving, setSaving] = useState(false); const [editing, setEditing] = useState<Department | null>(null); const [statusFilter, setStatusFilter] = useState('');
-  const load = useCallback(async () => { setLoading(true); try { const result = await request<{ items: Department[] }>('/admin/departments?limit=100', csrf); setItems(result.items); setError(''); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to load departments.'); } finally { setLoading(false); } }, [csrf]);
-  useEffect(() => { void load(); }, [load, refresh]);
-  const shown = items.filter((item) => (!statusFilter || item.status === statusFilter) && `${item.name} ${item.code} ${item.hodName ?? ''}`.toLowerCase().includes(query.toLowerCase()));
-  function open(item?: Department) { setEditing(item ?? null); setName(item?.name ?? ''); setCode(item?.code ?? ''); setDescription(item?.description ?? ''); setModal(true); }
-  async function save(event: FormEvent) { event.preventDefault(); setSaving(true); try { await request(`/admin/departments${editing ? `/${editing._id}` : ''}`, csrf, { method: editing ? 'PATCH' : 'POST', body: JSON.stringify({ name, code, description }) }); setModal(false); await load(); onChanged(editing ? 'Department updated.' : 'Department created.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save department.'); } finally { setSaving(false); } }
-  async function toggle(item: Department) { try { await request(`/admin/departments/${item._id}`, csrf, { method: 'PATCH', body: JSON.stringify({ status: item.status === 'active' ? 'inactive' : 'active' }) }); await load(); onChanged('Department status updated.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not update status.'); } }
-  async function assignHod(item: Department) { const loginId = window.prompt(`Enter the login ID of an active HOD assigned to ${item.name}.`); if (!loginId?.trim()) return; try { await request(`/admin/departments/${item._id}/hod`, csrf, { method: 'PATCH', body: JSON.stringify({ loginId: loginId.trim() }) }); await load(); onChanged('Department HOD assigned.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not assign HOD.'); } }
-  return <><PageHeading title="Departments" subtitle="Manage college departments and their administrative details." actions={<button className="btn btn-primary" onClick={() => open()}>＋ &nbsp;Add department</button>} />{error && <div className="notice-banner warn">{error}</div>}<section className="panel table-panel"><div className="toolbar"><div className="toolbar-left"><span style={{ fontSize: 11, color: '#7f8d9f' }}>{shown.length} departments</span></div><div className="toolbar-right"><select className="input select-input" aria-label="Department status filter" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></div></div><div className="table-wrap"><table className="data-table"><thead><tr><th>Department</th><th>Code</th><th>HOD</th><th>Faculty</th><th>Status</th><th>Actions</th></tr></thead><tbody>{shown.map((item) => <tr key={item._id}><td><div className="primary-text">{item.name}</div><div className="secondary-text">{item.description || '—'}</div></td><td>{item.code}</td><td>{item.hodName || 'Not assigned'} <button className="table-action" title="Assign HOD" onClick={() => void assignHod(item)}>Assign</button></td><td>{item.facultyCount ?? '—'}</td><td><StatusPill status={item.status} /></td><td><button className="btn" onClick={() => open(item)}>Edit</button> <button className="table-action" title={item.status === 'active' ? 'Deactivate' : 'Activate'} onClick={() => void toggle(item)}>{item.status === 'active' ? '⏸' : '▶'}</button></td></tr>)}</tbody></table>{loading && <div className="empty-state">Loading departments…</div>}{!loading && !shown.length && <div className="empty-state"><div className="empty-icon">▦</div>No departments match this search.</div>}</div></section>{modal && <Modal title={editing ? 'Edit department' : 'Add department'} onClose={() => setModal(false)}><form onSubmit={save}><div className="form-grid"><Field label="Department name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} /></Field><Field label="Department code"><input className="input" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} required maxLength={12} pattern="[A-Z0-9-]+" /></Field><div className="field" style={{ gridColumn: '1 / -1' }}><label>Description</label><textarea className="input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={400} /></div></div><div className="helper">Department records are archived by deactivation. Existing linked academic records are retained.</div><div className="modal-actions"><button type="button" className="btn" onClick={() => setModal(false)}>Cancel</button><button className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save department'}</button></div></form></Modal>}</>;
+  const [items, setItems] = useState<Department[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [modal, setModal] = useState(false);
+  const [name, setName] = useState('');
+  const [code, setCode] = useState('');
+  const [description, setDescription] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState<Department | null>(null);
+  const [statusFilter, setStatusFilter] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const result = await request<{ items: Department[] }>('/admin/departments?limit=100', csrf);
+      setItems(result.items);
+      setError('');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to load departments.');
+    } finally {
+      setLoading(false);
+    }
+  }, [csrf]);
+
+  useEffect(() => {
+    void load();
+  }, [load, refresh]);
+
+  const shown = items.filter(
+    (item) => (!statusFilter || item.status === statusFilter) && `${item.name} ${item.code} ${item.hodName ?? ''}`.toLowerCase().includes(query.toLowerCase()),
+  );
+
+  function open(item?: Department) {
+    setEditing(item ?? null);
+    setName(item?.name ?? '');
+    setCode(item?.code ?? '');
+    setDescription(item?.description ?? '');
+    setModal(true);
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      await request(`/admin/departments${editing ? `/${editing._id}` : ''}`, csrf, {
+        method: editing ? 'PATCH' : 'POST',
+        body: JSON.stringify({ name, code, description }),
+      });
+      setModal(false);
+      await load();
+      onChanged(editing ? 'Department updated.' : 'Department created.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not save department.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggle(item: Department) {
+    try {
+      await request(`/admin/departments/${item._id}`, csrf, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: item.status === 'active' ? 'inactive' : 'active' }),
+      });
+      await load();
+      onChanged('Department status updated.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not update status.');
+    }
+  }
+
+  async function assignHod(item: Department) {
+    const loginId = window.prompt(`Enter the login ID of an active HOD assigned to ${item.name}.`);
+    if (!loginId?.trim()) return;
+    try {
+      await request(`/admin/departments/${item._id}/hod`, csrf, {
+        method: 'PATCH',
+        body: JSON.stringify({ loginId: loginId.trim() }),
+      });
+      await load();
+      onChanged('Department HOD assigned.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not assign HOD.');
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="INSTITUTIONAL STRUCTURE"
+        title="Departments"
+        subtitle="Manage college departments, HOD assignments, and activation status."
+        actions={
+          <button type="button" className="btn btn-primary" onClick={() => open()}>
+            <SwissIcon name="plus" size={14} />
+            Add department
+          </button>
+        }
+      />
+      {error && <InlineNotice tone="warning">{error}</InlineNotice>}
+
+      <SectionBlock title="Department directory" caption="Soft-deactivation preserves linked academic records" flushBody>
+        <FilterToolbar
+          left={<span className="secondary-text tabular-nums">{shown.length} department(s)</span>}
+          right={
+            <select
+              className="input select-input"
+              aria-label="Department status filter"
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+            >
+              <option value="">All statuses</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          }
+        />
+
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Department</th>
+                <th>Code</th>
+                <th>HOD</th>
+                <th>Faculty</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((item) => (
+                <tr key={item._id}>
+                  <td>
+                    <div className="primary-text">{item.name}</div>
+                    <div className="secondary-text">{item.description || '—'}</div>
+                  </td>
+                  <td className="tabular-nums">{item.code}</td>
+                  <td>
+                    <span>{item.hodName || 'Not assigned'} </span>
+                    <button type="button" className="table-action" title="Assign HOD" onClick={() => void assignHod(item)}>
+                      Assign
+                    </button>
+                  </td>
+                  <td className="tabular-nums">{item.facultyCount ?? '—'}</td>
+                  <td><StatusBadge status={item.status} /></td>
+                  <td>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button type="button" className="btn btn-sm" onClick={() => open(item)}>Edit</button>
+                      <button
+                        type="button"
+                        className="table-action"
+                        title={item.status === 'active' ? 'Deactivate' : 'Activate'}
+                        onClick={() => void toggle(item)}
+                      >
+                        <SwissIcon name="power" size={13} />
+                        {item.status === 'active' ? 'Deactivate' : 'Activate'}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {loading && <EmptyState message="Loading departments…" />}
+          {!loading && !shown.length && <EmptyState message="No departments match this search." />}
+        </div>
+      </SectionBlock>
+
+      {modal && (
+        <DialogModal title={editing ? 'Edit department' : 'Add department'} onClose={() => setModal(false)}>
+          <form onSubmit={save}>
+            <div className="form-grid">
+              <FormField label="Department name">
+                <input className="input" value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} />
+              </FormField>
+              <FormField label="Department code">
+                <input className="input" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} required maxLength={12} pattern="[A-Z0-9-]+" />
+              </FormField>
+              <FormField label="Description" fullWidth>
+                <textarea className="input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={400} />
+              </FormField>
+            </div>
+            <div className="helper">Department records are archived by deactivation. Existing linked academic records are retained.</div>
+            <div className="modal-actions">
+              <button type="button" className="btn" onClick={() => setModal(false)}>Cancel</button>
+              <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save department'}</button>
+            </div>
+          </form>
+        </DialogModal>
+      )}
+    </>
+  );
 }
 
-function Users({ csrf, query, refresh, section, user, onChanged }: { csrf: string; query: string; refresh: number; section: Section; user: CurrentUser; onChanged: (message: string) => void }) {
+/**
+ * Purpose: Provision, search, filter, deactivate, and reset passwords for scoped institutional user accounts.
+ * Inputs: CSRF token, search query, refresh counter, active section, current user, and onChanged callback.
+ * Outputs: Users directory JSX element.
+ * Side Effects: Calls /api/admin/users and /api/admin/departments endpoints.
+ */
+function Users({
+  csrf,
+  query,
+  refresh,
+  section,
+  user,
+  onChanged,
+}: {
+  csrf: string;
+  query: string;
+  refresh: number;
+  section: Section;
+  user: CurrentUser;
+  onChanged: (message: string) => void;
+}) {
   const requestSequence = useRef(0);
-  const [items, setItems] = useState<UserRecord[]>([]); const [total, setTotal] = useState(0); const [pages, setPages] = useState(1); const [page, setPage] = useState(1); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [role, setRole] = useState(''); const [status, setStatus] = useState(''); const [modal, setModal] = useState(false); const [displayName, setDisplayName] = useState(''); const [email, setEmail] = useState(''); const [newRole, setNewRole] = useState('FACULTY'); const [departmentId, setDepartmentId] = useState(''); const [classId, setClassId] = useState(''); const [studentId, setStudentId] = useState(''); const [departments, setDepartments] = useState<Department[]>([]); const [credentials, setCredentials] = useState<{ loginId: string; initialPassword: string } | null>(null); const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => { const requestId = ++requestSequence.current; setLoading(true); try { const params = new URLSearchParams({ limit: '25', page: String(page) }); if (query.trim()) params.set('q', query.trim()); if (role) params.set('role', role); if (status) params.set('status', status); if (section === 'Students') params.set('role', 'STUDENT'); if (section === 'Faculty') params.set('role', 'FACULTY'); const result = await request<{ items: UserRecord[]; total: number; pages: number }>(`/admin/users?${params}`, csrf); if (requestId !== requestSequence.current) return; setItems(result.items); setTotal(result.total); setPages(result.pages); setError(''); } catch (cause) { if (requestId === requestSequence.current) setError(cause instanceof Error ? cause.message : 'Unable to load users.'); } finally { if (requestId === requestSequence.current) setLoading(false); } }, [csrf, role, status, section, query, page]);
-  useEffect(() => { void load(); request<{ items: Department[] }>('/admin/departments?limit=100', csrf).then((result) => setDepartments(result.items)).catch(() => undefined); }, [load, refresh]);
-  useEffect(() => { setPage(1); }, [query, role, status, section]);
+  const [items, setItems] = useState<UserRecord[]>([]);
+  const [total, setTotal] = useState(0);
+  const [pages, setPages] = useState(1);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [role, setRole] = useState('');
+  const [status, setStatus] = useState('');
+  const [modal, setModal] = useState(false);
+  const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
+  const [newRole, setNewRole] = useState('FACULTY');
+  const [departmentId, setDepartmentId] = useState('');
+  const [classId, setClassId] = useState('');
+  const [studentId, setStudentId] = useState('');
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [credentials, setCredentials] = useState<{ loginId: string; initialPassword: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    const requestId = ++requestSequence.current;
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ limit: '25', page: String(page) });
+      if (query.trim()) params.set('q', query.trim());
+      if (role) params.set('role', role);
+      if (status) params.set('status', status);
+      if (section === 'Students') params.set('role', 'STUDENT');
+      if (section === 'Faculty') params.set('role', 'FACULTY');
+      const result = await request<{ items: UserRecord[]; total: number; pages: number }>(`/admin/users?${params}`, csrf);
+      if (requestId !== requestSequence.current) return;
+      setItems(result.items);
+      setTotal(result.total);
+      setPages(result.pages);
+      setError('');
+    } catch (cause) {
+      if (requestId === requestSequence.current) setError(cause instanceof Error ? cause.message : 'Unable to load users.');
+    } finally {
+      if (requestId === requestSequence.current) setLoading(false);
+    }
+  }, [csrf, role, status, section, query, page]);
+
+  useEffect(() => {
+    void load();
+    request<{ items: Department[] }>('/admin/departments?limit=100', csrf)
+      .then((result) => setDepartments(result.items))
+      .catch(() => undefined);
+  }, [load, refresh, csrf]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query, role, status, section]);
+
   const roleFilter = section === 'Students' ? 'STUDENT' : section === 'Faculty' ? 'FACULTY' : role;
-  const visible = useMemo(() => items.filter((item) => !roleFilter || item.assignments.some((assignment) => assignment.role === roleFilter)), [items, roleFilter]);
-  async function create(event: FormEvent) { event.preventDefault(); setBusy(true); try { const result = await request<{ loginId: string; initialPassword: string }>('/admin/users', csrf, { method: 'POST', body: JSON.stringify({ displayName, email: email || undefined, role: newRole, departmentId: departmentId || undefined, classId: classId || undefined, studentId: studentId || undefined }) }); setCredentials(result); setModal(false); await load(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to create account.'); } finally { setBusy(false); } }
-  async function toggle(item: UserRecord) { try { await request(`/admin/users/${item._id}/status`, csrf, { method: 'PATCH', body: JSON.stringify({ status: item.status === 'active' ? 'inactive' : 'active' }) }); await load(); onChanged('Account status updated.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to update account.'); } }
-  async function reset(item: UserRecord) { if (!window.confirm(`Generate a one-time temporary password for ${item.displayName}?`)) return; try { const result = await request<{ loginId: string; initialPassword: string }>(`/admin/users/${item._id}/reset-password`, csrf, { method: 'POST', body: '{}' }); setCredentials(result); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to reset password.'); } }
-  const allowedRoles = ['IT_CELL_ADMIN','PRINCIPAL','DEAN','HOD','FACULTY','CLASS_MENTOR','STUDENT','PARENT','STAFF'];
+  const visible = useMemo(
+    () => items.filter((item) => !roleFilter || item.assignments.some((assignment) => assignment.role === roleFilter)),
+    [items, roleFilter],
+  );
+
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const result = await request<{ loginId: string; initialPassword: string }>('/admin/users', csrf, {
+        method: 'POST',
+        body: JSON.stringify({
+          displayName,
+          email: email || undefined,
+          role: newRole,
+          departmentId: departmentId || undefined,
+          classId: classId || undefined,
+          studentId: studentId || undefined,
+        }),
+      });
+      setCredentials(result);
+      setModal(false);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to create account.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggle(item: UserRecord) {
+    try {
+      await request(`/admin/users/${item._id}/status`, csrf, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: item.status === 'active' ? 'inactive' : 'active' }),
+      });
+      await load();
+      onChanged('Account status updated.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to update account.');
+    }
+  }
+
+  async function reset(item: UserRecord) {
+    if (!window.confirm(`Generate a one-time temporary password for ${item.displayName}?`)) return;
+    try {
+      const result = await request<{ loginId: string; initialPassword: string }>(`/admin/users/${item._id}/reset-password`, csrf, {
+        method: 'POST',
+        body: '{}',
+      });
+      setCredentials(result);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to reset password.');
+    }
+  }
+
+  const allowedRoles = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR', 'STUDENT', 'PARENT', 'STAFF'];
   const assignments = user.assignments;
   const mayCreateStudents = assignments.some((entry) => entry.role === 'CLASS_MENTOR');
-  return <><PageHeading title={section} subtitle={section === 'Users & Roles' ? 'Manage college accounts, authorized roles, and access status.' : section === 'Students' ? 'Student accounts linked to the canonical Student Portal records.' : 'Faculty accounts and department assignments.'} actions={<><a className="btn" href="/parent" style={{ display: 'inline-flex', alignItems: 'center' }}>Guardian Links ↗</a><button className="btn btn-primary" onClick={() => setModal(true)}>＋ &nbsp;Create account</button></>} />{error && <div className="notice-banner warn">{error}</div>}{section === 'Students' && <div className="notice-banner">Student profiles remain owned by the Student Portal. This screen manages login accounts only; it does not create or duplicate student records.</div>}<section className="panel table-panel"><div className="toolbar"><div className="toolbar-left"><select className="input select-input" value={role} onChange={(e) => setRole(e.target.value)} aria-label="Filter by role"><option value="">All roles</option>{allowedRoles.map((item) => <option key={item} value={item}>{item.replaceAll('_',' ')}</option>)}</select><select className="input select-input" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status"><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></div><div className="toolbar-right"><span style={{ fontSize: 10, color: '#8c98a8' }}>{visible.length} accounts</span></div></div><div className="table-wrap"><table className="data-table"><thead><tr><th>Account</th><th>Login ID</th><th>Role</th><th>Scope</th><th>Status</th><th>Actions</th></tr></thead><tbody>{visible.map((item) => <tr key={item._id}><td><div className="person-cell"><span className="mini-avatar">{initials(item.displayName)}</span><div><div className="primary-text">{item.displayName}</div><div className="secondary-text">{item.email || (item.studentId ? `Student ID ${item.studentId}` : 'No email')}</div></div></div></td><td>{item.loginId}</td><td>{item.assignments.map((entry) => entry.role.replaceAll('_',' ')).join(', ')}</td><td>{item.assignments.map((entry) => entry.classId ? `Class ${entry.classId}` : entry.departmentId ? departments.find((dept) => dept._id === entry.departmentId)?.name ?? 'Department' : 'College').join(', ')}</td><td><StatusPill status={item.status} /></td><td><button className="table-action" title="Reset password" onClick={() => void reset(item)}>↻</button> <button className="table-action" title={item.status === 'active' ? 'Deactivate' : 'Activate'} onClick={() => void toggle(item)}>{item.status === 'active' ? '⏸' : '▶'}</button></td></tr>)}</tbody></table>{loading && <div className="empty-state">Loading accounts…</div>}{!loading && !visible.length && <div className="empty-state"><div className="empty-icon">♙</div>No accounts found for these filters.</div>}</div><div className="table-footer"><span>Showing {visible.length} of {total} accounts</span><div className="pagination"><button className="page-btn" disabled={page <= 1 || loading} onClick={() => setPage((value) => Math.max(1, value - 1))}>Previous</button><span className="page-btn current">{page} / {pages}</span><button className="page-btn" disabled={page >= pages || loading} onClick={() => setPage((value) => Math.min(pages, value + 1))}>Next</button></div></div></section>{modal && <Modal title="Create account" onClose={() => setModal(false)}><form onSubmit={create}><div className="form-grid"><Field label="Full name"><input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} required maxLength={120} autoComplete="name" /></Field><Field label="Email (optional)"><input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} autoComplete="email" /></Field><Field label="Role"><select className="input" value={newRole} onChange={(e) => setNewRole(e.target.value)}>{allowedRoles.filter((roleOption) => roleOption !== 'IT_CELL_ADMIN' && roleOption !== 'PARENT' && (roleOption !== 'STUDENT' || mayCreateStudents || assignments.some((entry) => entry.role === 'IT_CELL_ADMIN'))).map((roleOption) => <option key={roleOption} value={roleOption}>{roleOption.replaceAll('_',' ')}</option>)}</select></Field><Field label="Department"><select className="input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}><option value="">College-wide / not set</option>{departments.map((dept) => <option key={dept._id} value={dept._id}>{dept.name}</option>)}</select></Field>{newRole === 'STUDENT' && <Field label="Student ID"><input className="input" value={studentId} onChange={(e) => setStudentId(e.target.value)} required maxLength={80} /></Field>}{(newRole === 'CLASS_MENTOR' || newRole === 'STUDENT') ? <Field label="Assigned class ID"><input className="input" value={classId} onChange={(e) => setClassId(e.target.value)} required maxLength={80} /></Field> : null}</div><div className="helper">The system generates a login ID and random temporary password. The password is shown once and must be changed at first sign in. Student ID is stored as a reference only; the Student Portal remains the owner of the canonical profile.</div><div className="modal-actions"><button type="button" className="btn" onClick={() => setModal(false)}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? 'Creating…' : 'Create account'}</button></div></form></Modal>}{credentials && <Modal title="One-time temporary credentials" onClose={() => setCredentials(null)}><div className="notice-banner warn">Copy the temporary password now. It will not be shown again.</div><Field label="Login ID"><input className="input" readOnly value={credentials.loginId} /></Field><Field label="Temporary password"><input className="input" readOnly value={credentials.initialPassword} /></Field><div className="modal-actions"><button className="btn btn-primary" onClick={() => { void navigator.clipboard?.writeText(`Login ID: ${credentials.loginId}\nTemporary password: ${credentials.initialPassword}`); setCredentials(null); onChanged('Temporary credentials copied.'); }}>Copy and close</button></div></Modal>}</>;
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="IDENTITY & GOVERNANCE"
+        title={section}
+        subtitle={
+          section === 'Users & Roles'
+            ? 'Manage college accounts, authorized roles, and access status.'
+            : section === 'Students'
+              ? 'Student accounts linked to canonical Student Portal records.'
+              : 'Faculty accounts and department assignments.'
+        }
+        actions={
+          <>
+            <a className="btn" href="/parent">
+              Guardian links
+              <SwissIcon name="arrowRight" size={13} />
+            </a>
+            <button type="button" className="btn btn-primary" onClick={() => setModal(true)}>
+              <SwissIcon name="plus" size={14} />
+              Create account
+            </button>
+          </>
+        }
+      />
+
+      {error && <InlineNotice tone="warning">{error}</InlineNotice>}
+      {section === 'Students' && (
+        <InlineNotice>
+          Student profiles remain owned by the Student Portal. This screen manages login accounts only; it does not create or duplicate student records.
+        </InlineNotice>
+      )}
+
+      <SectionBlock title="Account directory" caption="Role & scope enforced server-side" flushBody>
+        <FilterToolbar
+          left={
+            <>
+              <select className="input select-input" value={role} onChange={(e) => setRole(e.target.value)} aria-label="Filter by role">
+                <option value="">All roles</option>
+                {allowedRoles.map((item) => (
+                  <option key={item} value={item}>{item.replaceAll('_', ' ')}</option>
+                ))}
+              </select>
+              <select className="input select-input" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status">
+                <option value="">All statuses</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </>
+          }
+          right={<span className="secondary-text tabular-nums">{visible.length} account(s)</span>}
+        />
+
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Account</th>
+                <th>Login ID</th>
+                <th>Role</th>
+                <th>Scope</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((item) => (
+                <tr key={item._id}>
+                  <td>
+                    <div className="person-cell">
+                      <span className="mini-avatar" aria-hidden="true">{initials(item.displayName)}</span>
+                      <div>
+                        <div className="primary-text">{item.displayName}</div>
+                        <div className="secondary-text">{item.email || (item.studentId ? `Student ID ${item.studentId}` : 'No email')}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="tabular-nums">{item.loginId}</td>
+                  <td>{item.assignments.map((entry) => entry.role.replaceAll('_', ' ')).join(', ')}</td>
+                  <td>
+                    {item.assignments
+                      .map((entry) =>
+                        entry.classId
+                          ? `Class ${entry.classId}`
+                          : entry.departmentId
+                            ? departments.find((dept) => dept._id === entry.departmentId)?.name ?? 'Department'
+                            : 'College',
+                      )
+                      .join(', ')}
+                  </td>
+                  <td><StatusBadge status={item.status} /></td>
+                  <td>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button type="button" className="table-action" title="Reset password" onClick={() => void reset(item)}>
+                        <SwissIcon name="refresh" size={13} />
+                        Reset
+                      </button>
+                      <button
+                        type="button"
+                        className="table-action"
+                        title={item.status === 'active' ? 'Deactivate' : 'Activate'}
+                        onClick={() => void toggle(item)}
+                      >
+                        <SwissIcon name="power" size={13} />
+                        {item.status === 'active' ? 'Deactivate' : 'Activate'}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {loading && <EmptyState message="Loading accounts…" />}
+          {!loading && !visible.length && <EmptyState message="No accounts found for these filters." />}
+        </div>
+
+        <PaginationBar
+          summary={`Showing ${visible.length} of ${total} accounts`}
+          page={page}
+          pages={pages}
+          loading={loading}
+          onPageChange={setPage}
+        />
+      </SectionBlock>
+
+      {modal && (
+        <DialogModal title="Create account" onClose={() => setModal(false)}>
+          <form onSubmit={create}>
+            <div className="form-grid">
+              <FormField label="Full name">
+                <input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} required maxLength={120} autoComplete="name" />
+              </FormField>
+              <FormField label="Email (optional)">
+                <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} autoComplete="email" />
+              </FormField>
+              <FormField label="Role">
+                <select className="input" value={newRole} onChange={(e) => setNewRole(e.target.value)}>
+                  {allowedRoles
+                    .filter(
+                      (roleOption) =>
+                        roleOption !== 'IT_CELL_ADMIN' &&
+                        roleOption !== 'PARENT' &&
+                        (roleOption !== 'STUDENT' || mayCreateStudents || assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')),
+                    )
+                    .map((roleOption) => (
+                      <option key={roleOption} value={roleOption}>{roleOption.replaceAll('_', ' ')}</option>
+                    ))}
+                </select>
+              </FormField>
+              <FormField label="Department">
+                <select className="input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
+                  <option value="">College-wide / not set</option>
+                  {departments.map((dept) => (
+                    <option key={dept._id} value={dept._id}>{dept.name}</option>
+                  ))}
+                </select>
+              </FormField>
+              {newRole === 'STUDENT' && (
+                <FormField label="Student ID">
+                  <input className="input" value={studentId} onChange={(e) => setStudentId(e.target.value)} required maxLength={80} />
+                </FormField>
+              )}
+              {(newRole === 'CLASS_MENTOR' || newRole === 'STUDENT') && (
+                <FormField label="Assigned class ID">
+                  <input className="input" value={classId} onChange={(e) => setClassId(e.target.value)} required maxLength={80} />
+                </FormField>
+              )}
+            </div>
+            <div className="helper">
+              The system generates a login ID and random temporary password. The password is shown once and must be changed at first sign in.
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn" onClick={() => setModal(false)}>Cancel</button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Creating…' : 'Create account'}</button>
+            </div>
+          </form>
+        </DialogModal>
+      )}
+
+      {credentials && (
+        <DialogModal title="One-time temporary credentials" onClose={() => setCredentials(null)}>
+          <div style={{ display: 'grid', gap: 14 }}>
+            <InlineNotice tone="warning">Copy the temporary password now. It will not be shown again.</InlineNotice>
+            <FormField label="Login ID">
+              <input className="input tabular-nums" readOnly value={credentials.loginId} />
+            </FormField>
+            <FormField label="Temporary password">
+              <input className="input tabular-nums" readOnly value={credentials.initialPassword} />
+            </FormField>
+          </div>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                void navigator.clipboard?.writeText(`Login ID: ${credentials.loginId}\nTemporary password: ${credentials.initialPassword}`);
+                setCredentials(null);
+                onChanged('Temporary credentials copied.');
+              }}
+            >
+              Copy and close
+            </button>
+          </div>
+        </DialogModal>
+      )}
+    </>
+  );
 }
 
-function AuditLogs({ csrf, query, refresh }: { csrf: string; query: string; refresh: number }) { const [items, setItems] = useState<AuditEntry[]>([]); const [error, setError] = useState(''); useEffect(() => { request<{ items: AuditEntry[] }>('/admin/audit-logs?limit=100', csrf).then((result) => { setItems(result.items); setError(''); }).catch((cause) => setError(cause instanceof Error ? cause.message : 'Unable to load audit history.')); }, [csrf, refresh]); const shown = items.filter((item) => `${item.actorLabel} ${item.targetLabel ?? ''} ${item.action} ${item.summary}`.toLowerCase().includes(query.toLowerCase())); return <><PageHeading title="Audit logs" subtitle="Review sensitive account and administration activity." actions={<button className="btn" onClick={() => window.print()}>↧ &nbsp;Export</button>} />{error && <div className="notice-banner warn">{error}</div>}<section className="panel table-panel"><div className="table-wrap"><table className="data-table"><thead><tr><th>Action</th><th>Performed by</th><th>Target</th><th>Summary</th><th>Date</th></tr></thead><tbody>{shown.map((item) => <tr key={item._id}><td><span className="status-pill">{item.action.replaceAll('_',' ')}</span></td><td>{item.actorLabel}</td><td>{item.targetLabel || '—'}</td><td>{item.summary}</td><td>{formatDate(item.createdAt)}</td></tr>)}</tbody></table>{!shown.length && <div className="empty-state">No matching audit events yet.</div>}</div></section></>; }
+/**
+ * Purpose: Display audited administrative events filtered by search query.
+ * Inputs: CSRF token, search query string, and refresh counter.
+ * Outputs: AuditLogs JSX element.
+ * Side Effects: Fetches /api/admin/audit-logs.
+ */
+function AuditLogs({ csrf, query, refresh }: { csrf: string; query: string; refresh: number }) {
+  const [items, setItems] = useState<AuditEntry[]>([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    request<{ items: AuditEntry[] }>('/admin/audit-logs?limit=100', csrf)
+      .then((result) => {
+        setItems(result.items);
+        setError('');
+      })
+      .catch((cause) => setError(cause instanceof Error ? cause.message : 'Unable to load audit history.'));
+  }, [csrf, refresh]);
+
+  const shown = items.filter((item) =>
+    `${item.actorLabel} ${item.targetLabel ?? ''} ${item.action} ${item.summary}`.toLowerCase().includes(query.toLowerCase()),
+  );
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="SECURITY & COMPLIANCE"
+        title="Audit logs"
+        subtitle="Review sensitive account, delegation, and administrative activity."
+        actions={
+          <button type="button" className="btn" onClick={() => window.print()}>
+            <SwissIcon name="download" size={14} />
+            Export
+          </button>
+        }
+      />
+      {error && <InlineNotice tone="warning">{error}</InlineNotice>}
+      <SectionBlock title="Event ledger" caption="Immutable trail of administrative mutations" flushBody>
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Action</th>
+                <th>Performed by</th>
+                <th>Target</th>
+                <th>Summary</th>
+                <th>Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((item) => (
+                <tr key={item._id}>
+                  <td><StatusBadge status={item.action} tone="neutral" /></td>
+                  <td className="tabular-nums">{item.actorLabel}</td>
+                  <td className="tabular-nums">{item.targetLabel || '—'}</td>
+                  <td>{item.summary}</td>
+                  <td className="tabular-nums">{formatDate(item.createdAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!shown.length && <EmptyState message="No matching audit events yet." />}
+        </div>
+      </SectionBlock>
+    </>
+  );
+}
 
 type DelegationRule = { actorRole: string; assignableRoles: string[] };
-function Settings({ csrf, refresh, onChanged }: { csrf: string; refresh: number; onChanged: (message: string) => void }) { const [rules, setRules] = useState<DelegationRule[]>([]); const [error, setError] = useState(''); const [saving, setSaving] = useState(false); useEffect(() => { request<{ delegationRules: DelegationRule[] }>('/admin/settings/delegation', csrf).then((result) => setRules(result.delegationRules)).catch((cause) => setError(cause instanceof Error ? cause.message : 'Unable to load settings.')); }, [csrf, refresh]); async function save() { setSaving(true); try { await request('/admin/settings/delegation', csrf, { method: 'PUT', body: JSON.stringify({ delegationRules: rules }) }); onChanged('Delegation settings saved.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to save settings.'); } finally { setSaving(false); } } return <><PageHeading title="System settings" subtitle="Configure account delegation rules for authorized administrators." actions={<button className="btn btn-primary" onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>} />{error && <div className="notice-banner warn">{error}</div>}<div className="notice-banner">Only IT Cell administrators can change delegation policy. A role assignment never grants access beyond its configured department or class scope.</div><section className="panel"><div className="panel-heading"><div><div className="panel-title">Role delegation</div><div className="panel-caption">Choose which role types each administrator role may create.</div></div></div><div className="table-wrap"><table className="data-table"><thead><tr><th>Actor role</th><th>May assign</th></tr></thead><tbody>{rules.map((rule) => <tr key={rule.actorRole}><td className="primary-text">{rule.actorRole.replaceAll('_',' ')}</td><td><div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>{['PRINCIPAL','DEAN','HOD','FACULTY','CLASS_MENTOR','STUDENT','PARENT','STAFF'].map((roleOption) => <label key={roleOption} style={{ display: 'inline-flex', gap: 4, alignItems: 'center', fontSize: 10, color: '#617188' }}><input type="checkbox" checked={rule.assignableRoles.includes(roleOption)} onChange={(event) => setRules((current) => current.map((item) => item.actorRole === rule.actorRole ? { ...item, assignableRoles: event.target.checked ? [...item.assignableRoles, roleOption] : item.assignableRoles.filter((value) => value !== roleOption) } : item))} />{roleOption.replaceAll('_',' ')}</label>)}</div></td></tr>)}</tbody></table></div></section></>; }
 
-function IntegrationView({ section }: { section: Section }) { const info: Record<string, { title: string; copy: string; owner: string }> = {
-  'Finance overview': { title: 'Finance module integration pending', copy: 'Fee records, payment status, reconciliation, and finance reports are owned by the Finance Portal. This admin view will read from its API after that module is integrated.', owner: 'Yash · Finance Portal' },
-  Academics: { title: 'Academic configuration workspace', copy: 'Department-level daily workflows belong to their portals. Course, subject, semester, and academic-session contracts still need agreement across modules.', owner: 'Admin oversight' },
-  Timetable: { title: 'Timetable data not connected', copy: 'The administrative overview will be connected when the academic timetable API is available.', owner: 'Academic workflows' },
-  Attendance: { title: 'Attendance module not connected', copy: 'Attendance statistics are not available yet. The admin portal will monitor reports without replacing daily attendance entry.', owner: 'Academic workflows' },
-  Examinations: { title: 'Examination module integration pending', copy: 'Schedules, results, and publication status are owned by the Examination Portal. This screen will provide oversight after its API contract is integrated.', owner: 'Nistha · Examination Portal' },
-  'Gate passes': { title: 'Gate pass workflow not connected', copy: 'This screen is reserved for monitoring requests and their approval history once an authorized gate-pass workflow is defined.', owner: 'College operations' },
-  Notifications: { title: 'College announcements', copy: 'Notification history and delivery channels are not configured. SMS and WhatsApp integrations remain future work until an approved provider exists.', owner: 'Admin communications' },
-  Reports: { title: 'Reports will appear here', copy: 'Reports will only include records the signed-in role can access. Finance, attendance, and examination data are not connected yet.', owner: 'Administrative analytics' },
-}; const selected = info[section]; return <><PageHeading title={section} subtitle="Administrative monitoring and configuration." /><div className="panel"><div className="module-missing" style={{ minHeight: 300 }}><div><div style={{ fontSize: 32, color: '#36a987' }}>⌁</div><strong>{selected.title}</strong><div style={{ maxWidth: 460, lineHeight: 1.7 }}>{selected.copy}</div><div style={{ marginTop: 12, fontSize: 10, color: '#a1aab6' }}>{selected.owner}</div></div></div></div></>; }
+/**
+ * Purpose: Configure IT Cell Admin role-delegation boundaries across administrative roles.
+ * Inputs: CSRF token, refresh counter, and onChanged callback.
+ * Outputs: Settings JSX element.
+ * Side Effects: Fetches and updates /api/admin/settings/delegation.
+ */
+function Settings({ csrf, refresh, onChanged }: { csrf: string; refresh: number; onChanged: (message: string) => void }) {
+  const [rules, setRules] = useState<DelegationRule[]>([]);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
-function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) { return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="modal" role="dialog" aria-modal="true" aria-label={title}><div className="modal-head"><div className="modal-title">{title}</div><button className="close-btn" onClick={onClose} aria-label="Close">×</button></div>{children}</section></div>; }
-function Field({ label, children }: { label: string; children: ReactNode }) { return <div className="field"><label>{label}</label>{children}</div>; }
+  useEffect(() => {
+    request<{ delegationRules: DelegationRule[] }>('/admin/settings/delegation', csrf)
+      .then((result) => setRules(result.delegationRules))
+      .catch((cause) => setError(cause instanceof Error ? cause.message : 'Unable to load settings.'));
+  }, [csrf, refresh]);
+
+  async function save() {
+    setSaving(true);
+    try {
+      await request('/admin/settings/delegation', csrf, {
+        method: 'PUT',
+        body: JSON.stringify({ delegationRules: rules }),
+      });
+      onChanged('Delegation settings saved.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to save settings.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="SYSTEM GOVERNANCE"
+        title="System settings"
+        subtitle="Configure account delegation rules for authorized administrators."
+        actions={
+          <button type="button" className="btn btn-primary" onClick={() => void save()} disabled={saving}>
+            {saving ? 'Saving…' : 'Save changes'}
+          </button>
+        }
+      />
+      {error && <InlineNotice tone="warning">{error}</InlineNotice>}
+      <InlineNotice>
+        Only IT Cell administrators can change delegation policy. A role assignment never grants access beyond its configured department or class scope.
+      </InlineNotice>
+      <SectionBlock title="Role delegation matrix" caption="Choose which role types each administrator role may create" flushBody>
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Actor role</th>
+                <th>May assign</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rules.map((rule) => (
+                <tr key={rule.actorRole}>
+                  <td className="primary-text">{rule.actorRole.replaceAll('_', ' ')}</td>
+                  <td>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                      {['PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR', 'STUDENT', 'PARENT', 'STAFF'].map((roleOption) => (
+                        <label
+                          key={roleOption}
+                          style={{ display: 'inline-flex', gap: 5, alignItems: 'center', fontSize: 11, color: 'var(--ink-secondary)' }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={rule.assignableRoles.includes(roleOption)}
+                            onChange={(event) =>
+                              setRules((current) =>
+                                current.map((item) =>
+                                  item.actorRole === rule.actorRole
+                                    ? {
+                                        ...item,
+                                        assignableRoles: event.target.checked
+                                          ? [...item.assignableRoles, roleOption]
+                                          : item.assignableRoles.filter((value) => value !== roleOption),
+                                      }
+                                    : item,
+                                ),
+                              )
+                            }
+                          />
+                          {roleOption.replaceAll('_', ' ')}
+                        </label>
+                      ))}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </SectionBlock>
+    </>
+  );
+}
+
+/**
+ * Purpose: Render honest unintegrated placeholders for future or unowned cross-module operational views.
+ * Inputs: Active Section identifier.
+ * Outputs: IntegrationView JSX element.
+ * Side Effects: None.
+ */
+function IntegrationView({ section }: { section: Section }) {
+  const info: Record<string, { title: string; copy: string; owner: string }> = {
+    'Finance overview': {
+      title: 'Finance module integration pending',
+      copy: 'Fee records, payment status, reconciliation, and finance reports are owned by the Finance Portal. This admin view will read from its API after that module is integrated.',
+      owner: 'Yash · Finance Portal',
+    },
+    Academics: {
+      title: 'Academic configuration workspace',
+      copy: 'Department-level daily workflows belong to their portals. Course, subject, semester, and academic-session contracts still need agreement across modules.',
+      owner: 'Admin oversight',
+    },
+    Timetable: {
+      title: 'Timetable data not connected',
+      copy: 'The administrative overview will be connected when the academic timetable API is available.',
+      owner: 'Academic workflows',
+    },
+    Attendance: {
+      title: 'Attendance module not connected',
+      copy: 'Attendance statistics are not available yet. The admin portal will monitor reports without replacing daily attendance entry.',
+      owner: 'Academic workflows',
+    },
+    Examinations: {
+      title: 'Examination module integration pending',
+      copy: 'Schedules, results, and publication status are owned by the Examination Portal. This screen will provide oversight after its API contract is integrated.',
+      owner: 'Nistha · Examination Portal',
+    },
+    'Gate passes': {
+      title: 'Gate pass workflow not connected',
+      copy: 'This screen is reserved for monitoring requests and their approval history once an authorized gate-pass workflow is defined.',
+      owner: 'College operations',
+    },
+    Notifications: {
+      title: 'College announcements',
+      copy: 'Notification history and delivery channels are not configured. SMS and WhatsApp integrations remain future work until an approved provider exists.',
+      owner: 'Admin communications',
+    },
+    Reports: {
+      title: 'Reports will appear here',
+      copy: 'Reports will only include records the signed-in role can access. Finance, attendance, and examination data are not connected yet.',
+      owner: 'Administrative analytics',
+    },
+  };
+  const selected = info[section];
+
+  return (
+    <>
+      <PageHeader eyebrow="MODULE INTEGRATION" title={section} subtitle="Administrative monitoring and configuration." />
+      <SectionBlock title={selected.title} caption={selected.owner}>
+        <EmptyState message={selected.title} detail={selected.copy} />
+      </SectionBlock>
+    </>
+  );
+}
