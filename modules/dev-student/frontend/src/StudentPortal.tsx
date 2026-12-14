@@ -540,7 +540,86 @@ function DashboardView({
           </div>
         </section>
       </div>
+
+      <StudentLibraryDashboardCard csrf={csrf} onOpenLibrary={() => onNavigate('library')} />
     </div>
+  );
+}
+
+/**
+ * Purpose: Read-only Student Portal dashboard card showing active library issues, ₹5/day pending fine, and No-Dues clearance status.
+ * Inputs: csrf CSRF token, onOpenLibrary callback to switch to StudentPortal Library tab.
+ * Outputs: Read-only summary card JSX.
+ * Side Effects: Fetches GET /api/library/clearance once on mount.
+ */
+function StudentLibraryDashboardCard({ csrf, onOpenLibrary }: { csrf: string; onOpenLibrary: () => void }) {
+  const [clearance, setClearance] = useState<{
+    cleared: boolean;
+    activeIssuesCount: number;
+    pendingFinesTotal: number;
+  } | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    studentRequest<{ cleared: boolean; activeIssuesCount: number; pendingFinesTotal: number }>('/library/clearance', csrf)
+      .then((res) => {
+        if (active) {
+          setClearance(res);
+          setUnavailable(false);
+        }
+      })
+      .catch(() => {
+        if (active) setUnavailable(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [csrf]);
+
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <div>
+          <div className="panel-title">Library Summary &amp; No-Dues Status (Read-Only)</div>
+          <div className="panel-caption">Live circulation, ₹5/day overdue fines, and targeted online resources via saurabh-library</div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button className="btn btn-light" type="button" onClick={onOpenLibrary}>
+            Issued Books
+          </button>
+          <a className="btn btn-primary" href="/library" style={{ display: 'inline-flex', alignItems: 'center' }}>
+            Full Library &amp; Notes ↗
+          </a>
+        </div>
+      </div>
+      {unavailable || !clearance ? (
+        <div className="empty-state" style={{ padding: '16px 8px' }}>
+          {unavailable ? 'Library summary unavailable right now.' : 'Loading library clearance summary…'}
+        </div>
+      ) : (
+        <div className="kv-grid">
+          <div className="kv-item">
+            <div className="kv-label">Active Issued Books</div>
+            <div className="kv-value" style={{ fontSize: 18 }}>{clearance.activeIssuesCount}</div>
+          </div>
+          <div className="kv-item">
+            <div className="kv-label">Pending Overdue Fine</div>
+            <div className="kv-value" style={{ fontSize: 18, color: clearance.pendingFinesTotal > 0 ? '#c97b2c' : '#178f73' }}>
+              ₹{clearance.pendingFinesTotal}
+            </div>
+          </div>
+          <div className="kv-item">
+            <div className="kv-label">Library No-Dues Status</div>
+            <div className="kv-value">
+              <span className={`status-pill ${clearance.cleared ? '' : 'pending'}`}>
+                {clearance.cleared ? 'CLEARED' : 'PENDING DUES'}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 

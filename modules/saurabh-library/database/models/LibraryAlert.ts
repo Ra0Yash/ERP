@@ -2,7 +2,7 @@ import { model, Schema, type InferSchemaType } from 'mongoose';
 
 export const ALERT_TYPES = ['due_soon', 'overdue', 'waitlist_available', 'manual_reminder'] as const;
 export const ALERT_CHANNELS = ['in_app', 'sms', 'whatsapp'] as const;
-export const ALERT_DELIVERY_STATUSES = ['delivered', 'provider_not_configured'] as const;
+export const ALERT_DELIVERY_STATUSES = ['delivered', 'provider_not_configured', 'failed'] as const;
 
 export type AlertType = (typeof ALERT_TYPES)[number];
 export type AlertChannel = (typeof ALERT_CHANNELS)[number];
@@ -16,6 +16,8 @@ const libraryAlertSchema = new Schema({
   alertType: { type: String, enum: ALERT_TYPES, required: true, index: true },
   channel: { type: String, enum: ALERT_CHANNELS, required: true, default: 'in_app' },
   deliveryStatus: { type: String, enum: ALERT_DELIVERY_STATUSES, required: true, default: 'delivered' },
+  providerMessageId: { type: String, trim: true, maxlength: 120, default: null },
+  errorDetail: { type: String, trim: true, maxlength: 240, default: null },
   title: { type: String, required: true, trim: true, maxlength: 140 },
   message: { type: String, required: true, trim: true, maxlength: 400 },
   isRead: { type: Boolean, required: true, default: false, index: true },

@@ -2,11 +2,13 @@ import { randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
 import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
 import { Department } from '../../../shivank-admin/database/models/Department.js';
+import { CourseOffering } from '../../../dev-student/database/models/CourseOffering.js';
 import { ClassCourseMapping } from '../../database/models/ClassCourseMapping.js';
 import { OnlineResource, type ResourceScope, type ResourceType } from '../../database/models/OnlineResource.js';
 import { ResourceBookmark } from '../../database/models/ResourceBookmark.js';
 import {
   assertDepartmentLibrarian,
+  assertDepartmentResourcePublisher,
   escapeRegex,
   hasRole,
   isEligibleBorrower,
@@ -105,59 +107,110 @@ async function resolveStudentProfile(actor: Actor): Promise<StudentTargetingProf
   ];
 
   const mappingFilter: Record<string, unknown> = { status: 'active', deletedAt: null };
+  const offeringFilter: Record<string, unknown> = { deletedAt: null };
   if (classIds.length && directDeptIds.length) {
-    mappingFilter.$or = [
+    const orRules = [
       { classId: { $in: classIds }, departmentId: { $in: directDeptIds } },
       { classId: { $in: classIds } },
     ];
+    mappingFilter.$or = orRules;
+    offeringFilter.$or = orRules;
   } else if (classIds.length) {
     mappingFilter.classId = { $in: classIds };
+    offeringFilter.classId = { $in: classIds };
   } else if (directDeptIds.length) {
     mappingFilter.departmentId = { $in: directDeptIds };
+    offeringFilter.departmentId = { $in: directDeptIds };
   } else {
     return { isStudentOnly, departmentIds: [], classIds: [], courseCodes: [] };
   }
 
-  const mappings = await ClassCourseMapping.find(mappingFilter)
-    .select('departmentId classId courseCode')
-    .lean();
+  const [mappings, offerings] = await Promise.all([
+    ClassCourseMapping.find(mappingFilter).select('departmentId classId courseCode').lean(),
+    CourseOffering.find(offeringFilter).select('departmentId classId courseCode').lean(),
+  ]);
 
-  const inferredDeptIds = mappings.map((item) => String(item.departmentId));
+  const inferredDeptIds = [
+    ...mappings.map((item) => String(item.departmentId)),
+    ...offerings.map((item) => String(item.departmentId)),
+  ];
   const departmentIds = [...new Set([...directDeptIds, ...inferredDeptIds])];
-  const courseCodes = [...new Set(mappings.map((item) => item.courseCode.toUpperCase()))];
+  const courseCodes = [
+    ...new Set([
+      ...mappings.map((item) => item.courseCode.toUpperCase()),
+      ...offerings.map((item) => item.courseCode.toUpperCase()),
+    ]),
+  ];
 
   return { isStudentOnly, departmentIds, classIds, courseCodes };
 }
 
 /**
- * Purpose: List active Class-Course mappings for the librarian's department.
- * Inputs: actor Faculty Librarian, query { departmentId, classId }.
- * Outputs: Array of formatted ClassCourseMapping rows.
- * Side Effects: Queries ClassCourseMapping collection.
+ * Purpose: List department Class-Course mappings merged with auto-synced dev-student CourseOffering records.
+ * Inputs: actor Faculty Librarian or department Faculty teacher, query { departmentId, classId }.
+ * Outputs: Deduplicated array of course mappings tagged with source ('course_offering' | 'library_mapping').
+ * Side Effects: Queries ClassCourseMapping and CourseOffering collections.
  */
 export async function listDepartmentCourseMappings(
   actor: Actor,
   query: { departmentId: string; classId?: string },
 ) {
-  await assertDepartmentLibrarian(actor, query.departmentId);
-  const filter: Record<string, unknown> = { departmentId: query.departmentId, deletedAt: null };
+  await assertDepartmentResourcePublisher(actor, query.departmentId);
+  const mappingFilter: Record<string, unknown> = { departmentId: query.departmentId, deletedAt: null };
+  const offeringFilter: Record<string, unknown> = { departmentId: query.departmentId, deletedAt: null };
   if (query.classId?.trim()) {
-    filter.classId = query.classId.trim().toUpperCase();
+    const normalizedClass = query.classId.trim().toUpperCase();
+    mappingFilter.classId = normalizedClass;
+    offeringFilter.classId = normalizedClass;
   }
-  const rows = await ClassCourseMapping.find(filter)
-    .sort({ classId: 1, courseCode: 1 })
-    .limit(200)
-    .lean();
 
-  return rows.map((row) => ({
-    _id: String(row._id),
-    departmentId: String(row.departmentId),
-    classId: row.classId,
-    courseCode: row.courseCode,
-    courseName: row.courseName,
-    semester: row.semester ?? '',
-    status: row.status,
-  }));
+  const [manualRows, offeringRows] = await Promise.all([
+    ClassCourseMapping.find(mappingFilter).sort({ classId: 1, courseCode: 1 }).limit(200).lean(),
+    CourseOffering.find(offeringFilter).sort({ classId: 1, courseCode: 1 }).limit(200).lean(),
+  ]);
+
+  const combined = new Map<string, {
+    _id: string;
+    departmentId: string;
+    classId: string;
+    courseCode: string;
+    courseName: string;
+    semester: string;
+    status: string;
+    source: 'course_offering' | 'library_mapping';
+  }>();
+
+  for (const offer of offeringRows) {
+    const key = `${offer.classId}:${offer.courseCode}`;
+    combined.set(key, {
+      _id: `offering-${String(offer._id)}`,
+      departmentId: String(offer.departmentId),
+      classId: offer.classId,
+      courseCode: offer.courseCode,
+      courseName: offer.title,
+      semester: `Sem ${offer.semester}`,
+      status: 'active',
+      source: 'course_offering',
+    });
+  }
+
+  for (const row of manualRows) {
+    const key = `${row.classId}:${row.courseCode}`;
+    combined.set(key, {
+      _id: String(row._id),
+      departmentId: String(row.departmentId),
+      classId: row.classId,
+      courseCode: row.courseCode,
+      courseName: row.courseName,
+      semester: row.semester ?? '',
+      status: row.status,
+      source: 'library_mapping',
+    });
+  }
+
+  return [...combined.values()].sort((a, b) =>
+    a.classId.localeCompare(b.classId) || a.courseCode.localeCompare(b.courseCode),
+  );
 }
 
 /**
@@ -170,7 +223,7 @@ export async function createCourseMapping(
   actor: Actor,
   payload: { departmentId: string; classId: string; courseCode: string; courseName: string; semester: string },
 ) {
-  await assertDepartmentLibrarian(actor, payload.departmentId);
+  await assertDepartmentResourcePublisher(actor, payload.departmentId);
   const created = await ClassCourseMapping.create({
     ...payload,
     status: 'active',
@@ -242,7 +295,8 @@ export async function listAccessibleCourseMappings(actor: Actor) {
     throw new LibraryError(403, 'Library resources are unavailable for this account type.');
   }
   const profile = await resolveStudentProfile(actor);
-  const filter: Record<string, unknown> = { status: 'active', deletedAt: null };
+  const mappingFilter: Record<string, unknown> = { status: 'active', deletedAt: null };
+  const offeringFilter: Record<string, unknown> = { deletedAt: null };
   if (profile.isStudentOnly) {
     if (!profile.classIds.length && !profile.departmentIds.length) {
       return [];
@@ -250,18 +304,51 @@ export async function listAccessibleCourseMappings(actor: Actor) {
     const orClauses: Array<Record<string, unknown>> = [];
     if (profile.classIds.length) orClauses.push({ classId: { $in: profile.classIds } });
     if (profile.departmentIds.length) orClauses.push({ departmentId: { $in: profile.departmentIds } });
-    filter.$or = orClauses;
+    mappingFilter.$or = orClauses;
+    offeringFilter.$or = orClauses;
   }
 
-  const rows = await ClassCourseMapping.find(filter)
-    .sort({ classId: 1, courseCode: 1 })
-    .limit(200)
-    .lean();
-  const deptMap = await loadDepartmentMap(rows.map((row) => row.departmentId));
+  const [manualRows, offeringRows] = await Promise.all([
+    ClassCourseMapping.find(mappingFilter).sort({ classId: 1, courseCode: 1 }).limit(200).lean(),
+    CourseOffering.find(offeringFilter).sort({ classId: 1, courseCode: 1 }).limit(200).lean(),
+  ]);
+  const deptMap = await loadDepartmentMap([
+    ...manualRows.map((row) => row.departmentId),
+    ...offeringRows.map((row) => row.departmentId),
+  ]);
 
-  return rows.map((row) => {
+  const deduped = new Map<string, {
+    _id: string;
+    departmentId: string;
+    departmentCode: string;
+    departmentName: string;
+    classId: string;
+    courseCode: string;
+    courseName: string;
+    semester: string;
+    source: 'course_offering' | 'library_mapping';
+  }>();
+
+  for (const offer of offeringRows) {
+    const dept = deptMap.get(String(offer.departmentId));
+    const key = `${String(offer.departmentId)}:${offer.classId}:${offer.courseCode}`;
+    deduped.set(key, {
+      _id: `offering-${String(offer._id)}`,
+      departmentId: String(offer.departmentId),
+      departmentCode: dept?.code ?? '—',
+      departmentName: dept?.name ?? 'Department',
+      classId: offer.classId,
+      courseCode: offer.courseCode,
+      courseName: offer.title,
+      semester: `Sem ${offer.semester}`,
+      source: 'course_offering',
+    });
+  }
+
+  for (const row of manualRows) {
     const dept = deptMap.get(String(row.departmentId));
-    return {
+    const key = `${String(row.departmentId)}:${row.classId}:${row.courseCode}`;
+    deduped.set(key, {
       _id: String(row._id),
       departmentId: String(row.departmentId),
       departmentCode: dept?.code ?? '—',
@@ -270,8 +357,13 @@ export async function listAccessibleCourseMappings(actor: Actor) {
       courseCode: row.courseCode,
       courseName: row.courseName,
       semester: row.semester ?? '',
-    };
-  });
+      source: 'library_mapping',
+    });
+  }
+
+  return [...deduped.values()].sort((a, b) =>
+    a.classId.localeCompare(b.classId) || a.courseCode.localeCompare(b.courseCode),
+  );
 }
 
 /**
@@ -285,6 +377,7 @@ async function formatResourceRows(
     _id: unknown;
     resourceCode: string;
     departmentId: unknown;
+    createdBy?: unknown;
     title: string;
     authorOrPublisher?: string;
     resourceType: ResourceType;
@@ -300,6 +393,7 @@ async function formatResourceRows(
     createdAt: Date;
   }>,
   viewerUserId?: string,
+  isDepartmentLibrarian: boolean = false,
 ) {
   const deptIds = rows.flatMap((row) => [row.departmentId, ...row.targetDepartmentIds]) as Array<
     string | mongoose.Types.ObjectId
@@ -349,6 +443,7 @@ async function formatResourceRows(
       viewCount: row.viewCount ?? 0,
       bookmarkCount: bookmarkCountMap.get(idStr) ?? 0,
       bookmarked: bookmarkedSet.has(idStr),
+      canEdit: Boolean(isDepartmentLibrarian || (viewerUserId && row.createdBy && String(row.createdBy) === viewerUserId)),
       status: row.status,
       createdAt: row.createdAt.toISOString(),
     };
@@ -356,9 +451,9 @@ async function formatResourceRows(
 }
 
 /**
- * Purpose: List online resources managed by the department's appointed Faculty Librarian.
- * Inputs: actor Faculty Librarian, query filters including departmentId.
- * Outputs: Paginated list of department online resources.
+ * Purpose: List online resources managed in a department by its appointed Librarian or published by department Faculty teachers.
+ * Inputs: actor Faculty Librarian or department Faculty teacher, query filters including departmentId.
+ * Outputs: Paginated list of department online resources with per-item canEdit flag.
  * Side Effects: Queries OnlineResource and Department collections.
  */
 export async function listDepartmentResources(
@@ -374,8 +469,11 @@ export async function listDepartmentResources(
     limit: number;
   },
 ) {
-  await assertDepartmentLibrarian(actor, query.departmentId);
+  const mode = await assertDepartmentResourcePublisher(actor, query.departmentId);
   const filter: Record<string, unknown> = { departmentId: query.departmentId, deletedAt: null };
+  if (mode === 'faculty') {
+    filter.createdBy = actor.id;
+  }
   if (query.status) filter.status = query.status;
   if (query.resourceType) filter.resourceType = query.resourceType;
   if (query.classId?.trim()) filter.targetClassIds = query.classId.trim().toUpperCase();
@@ -401,7 +499,7 @@ export async function listDepartmentResources(
   ]);
 
   return {
-    items: await formatResourceRows(rows),
+    items: await formatResourceRows(rows, actor.id, mode === 'librarian'),
     total,
     page: query.page,
     pages: Math.max(1, Math.ceil(total / query.limit)),
@@ -430,7 +528,7 @@ export async function createDepartmentResource(
     semester: string;
   },
 ) {
-  await assertDepartmentLibrarian(actor, payload.departmentId);
+  await assertDepartmentResourcePublisher(actor, payload.departmentId);
 
   const requestedDeptIds = payload.targetDepartmentIds?.length
     ? [...new Set(payload.targetDepartmentIds)]
@@ -516,7 +614,10 @@ export async function updateDepartmentResource(
   if (!resource) {
     throw new LibraryError(404, 'Online resource not found.');
   }
-  await assertDepartmentLibrarian(actor, String(resource.departmentId));
+  const mode = await assertDepartmentResourcePublisher(actor, String(resource.departmentId));
+  if (mode === 'faculty' && String(resource.createdBy) !== actor.id) {
+    throw new LibraryError(403, 'Teachers may only update online resources they published.');
+  }
 
   const nextScope = patch.visibilityScope ?? resource.visibilityScope;
   const nextDeptIds = patch.targetDepartmentIds ?? resource.targetDepartmentIds.map((id) => String(id));
@@ -570,7 +671,10 @@ export async function deleteDepartmentResource(actor: Actor, resourceId: string,
   if (!resource) {
     throw new LibraryError(404, 'Online resource not found.');
   }
-  await assertDepartmentLibrarian(actor, String(resource.departmentId));
+  const mode = await assertDepartmentResourcePublisher(actor, String(resource.departmentId));
+  if (mode === 'faculty' && String(resource.createdBy) !== actor.id) {
+    throw new LibraryError(403, 'Teachers may only delete online resources they published.');
+  }
 
   resource.status = 'archived';
   resource.deletedAt = new Date();

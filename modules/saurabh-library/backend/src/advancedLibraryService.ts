@@ -11,6 +11,7 @@ import { LibraryPolicy } from '../../database/models/LibraryPolicy.js';
 import { OnlineResource } from '../../database/models/OnlineResource.js';
 import { ResourceBookmark } from '../../database/models/ResourceBookmark.js';
 import { buildCsvDocument, computeOverdueWithPolicy, parseCsvRecords } from './libraryHelpers.js';
+import { dispatchExternalNotification, getExternalProviderStatus } from './notificationProvider.js';
 import {
   assertDepartmentLibrarian,
   DEFAULT_LOAN_DAYS,
@@ -149,7 +150,7 @@ export async function updateManagedDepartmentPolicy(
  * Outputs: Clearance report object indicating cleared boolean, blocking active issues, and pending fines.
  * Side Effects: Queries User, BookIssue, LibraryPolicy, and Department collections.
  */
-async function buildClearanceReport(targetUserId: string, scopeDepartmentId?: string) {
+export async function buildClearanceReport(targetUserId: string, scopeDepartmentId?: string) {
   const user = await User.findOne({ _id: targetUserId, deletedAt: null })
     .select('loginId displayName studentId status assignments')
     .lean();
@@ -605,13 +606,15 @@ export async function listMyAlertsAndSyncReminders(actor: Actor) {
 
   return {
     unreadCount,
-    externalProvidersConfigured: { sms: false, whatsapp: false },
+    externalProvidersConfigured: getExternalProviderStatus(),
     items: items.map((item) => ({
       _id: String(item._id),
       departmentName: deptMap.get(String(item.departmentId))?.name ?? 'Library',
       alertType: item.alertType,
       channel: item.channel,
       deliveryStatus: item.deliveryStatus,
+      providerMessageId: item.providerMessageId ?? null,
+      errorDetail: item.errorDetail ?? null,
       title: item.title,
       message: item.message,
       isRead: item.isRead,
@@ -656,9 +659,10 @@ export async function sendIssueReminderAlert(
   }
   await assertDepartmentLibrarian(actor, String(issue.departmentId));
 
-  const [book, policy] = await Promise.all([
+  const [book, policy, borrowerUser] = await Promise.all([
     LibraryBook.findById(issue.bookId).select('title').lean(),
     getDepartmentPolicyConfig(String(issue.departmentId)),
+    User.findById(issue.borrowerUserId).select('loginId displayName email').lean(),
   ]);
   const metrics = issue.status === 'issued'
     ? computeOverdueWithPolicy(issue.dueAt, new Date(), {
@@ -669,14 +673,25 @@ export async function sendIssueReminderAlert(
     : { overdueDays: issue.overdueDays, fineAmount: issue.fineAmount, isOverdue: issue.overdueDays > 0 };
 
   const bookTitle = book?.title ?? issue.issueCode;
+  const title = `Library Reminder: ${bookTitle}`;
   const message =
     customMessage?.trim() ||
     (metrics.isOverdue
       ? `Reminder: "${bookTitle}" (${issue.issueCode}) is overdue by ${metrics.overdueDays} day(s). Current fine: ₹${metrics.fineAmount}. Please return it to the department library.`
       : `Reminder: "${bookTitle}" (${issue.issueCode}) is due on ${issue.dueAt.toISOString().slice(0, 10)}.`);
 
-  // SMS and WhatsApp providers are not configured in this project yet; record honest status instead of faking external delivery.
-  const deliveryStatus = channel === 'in_app' ? 'delivered' : 'provider_not_configured';
+  const externalResult = channel === 'in_app'
+    ? { deliveryStatus: 'delivered' as const, providerMessageId: null, errorDetail: null, note: 'In-app reminder delivered.' }
+    : await dispatchExternalNotification({
+        channel,
+        recipientLoginId: borrowerUser?.loginId ?? issue.borrowerLoginId,
+        recipientName: borrowerUser?.displayName ?? issue.borrowerLoginId,
+        recipientEmail: borrowerUser?.email ?? null,
+        departmentId: String(issue.departmentId),
+        issueCode: issue.issueCode,
+        title,
+        message,
+      });
 
   const created = await LibraryAlert.create({
     recipientUserId: issue.borrowerUserId,
@@ -684,13 +699,15 @@ export async function sendIssueReminderAlert(
     relatedIssueId: issue._id,
     alertType: 'manual_reminder',
     channel,
-    deliveryStatus,
-    title: `Library Reminder: ${bookTitle}`,
+    deliveryStatus: externalResult.deliveryStatus,
+    providerMessageId: externalResult.providerMessageId,
+    errorDetail: externalResult.errorDetail,
+    title,
     message,
     createdBy: actor.id,
   });
 
-  // Also ensure an in-app alert exists when librarian attempted sms/whatsapp so borrower still sees it inside the portal.
+  // Always ensure an in-app copy when an external channel is attempted or unconfigured/failed.
   if (channel !== 'in_app') {
     await LibraryAlert.create({
       recipientUserId: issue.borrowerUserId,
@@ -699,7 +716,7 @@ export async function sendIssueReminderAlert(
       alertType: 'manual_reminder',
       channel: 'in_app',
       deliveryStatus: 'delivered',
-      title: `Library Reminder: ${bookTitle}`,
+      title,
       message,
       createdBy: actor.id,
     });
@@ -708,27 +725,77 @@ export async function sendIssueReminderAlert(
   await writeAudit(
     actor,
     'LIBRARY_ALERT_DISPATCHED',
-    `Created ${channel} reminder (${deliveryStatus}) for ${issue.issueCode}.`,
+    `Created ${channel} reminder (${externalResult.deliveryStatus}) for ${issue.issueCode}.`,
     String(created._id),
     issue.issueCode,
-    { departmentId: String(issue.departmentId), channel, deliveryStatus },
+    { departmentId: String(issue.departmentId), channel, deliveryStatus: externalResult.deliveryStatus },
   );
 
   return {
     _id: String(created._id),
     channel,
-    deliveryStatus,
-    note:
-      deliveryStatus === 'provider_not_configured'
-        ? 'External SMS/WhatsApp provider is not configured yet (per project rules); saved in outbox and delivered in-app instead.'
-        : 'In-app reminder delivered.',
+    deliveryStatus: externalResult.deliveryStatus,
+    providerMessageId: externalResult.providerMessageId,
+    note: externalResult.note,
   };
+}
+
+/**
+ * Purpose: Retry dispatching a previously failed or unconfigured SMS/WhatsApp LibraryAlert via configured webhook.
+ * Inputs: actor Faculty Librarian, alertId LibraryAlert ObjectId.
+ * Outputs: Updated alert delivery status and note.
+ * Side Effects: Calls external webhook if configured, updates LibraryAlert, writes AuditLog.
+ */
+export async function retryDepartmentAlert(actor: Actor, alertId: string) {
+  const alert = await LibraryAlert.findById(alertId);
+  if (!alert) {
+    throw new LibraryError(404, 'Alert not found.');
+  }
+  await assertDepartmentLibrarian(actor, String(alert.departmentId));
+  if (alert.channel === 'in_app') {
+    throw new LibraryError(400, 'In-app alerts do not require external retry.');
+  }
+  if (alert.deliveryStatus === 'delivered') {
+    return { _id: String(alert._id), deliveryStatus: alert.deliveryStatus, note: 'Alert is already delivered.' };
+  }
+
+  const [user, issue] = await Promise.all([
+    User.findById(alert.recipientUserId).select('loginId displayName email').lean(),
+    alert.relatedIssueId ? BookIssue.findById(alert.relatedIssueId).select('issueCode').lean() : Promise.resolve(null),
+  ]);
+
+  const result = await dispatchExternalNotification({
+    channel: alert.channel,
+    recipientLoginId: user?.loginId ?? 'MEMBER',
+    recipientName: user?.displayName ?? 'Member',
+    recipientEmail: user?.email ?? null,
+    departmentId: String(alert.departmentId),
+    issueCode: issue?.issueCode ?? 'LIBRARY',
+    title: alert.title,
+    message: alert.message,
+  });
+
+  alert.deliveryStatus = result.deliveryStatus;
+  alert.providerMessageId = result.providerMessageId;
+  alert.errorDetail = result.errorDetail;
+  await alert.save();
+
+  await writeAudit(
+    actor,
+    'LIBRARY_ALERT_RETRIED',
+    `Retried ${alert.channel} alert (${result.deliveryStatus}).`,
+    String(alert._id),
+    issue?.issueCode,
+    { departmentId: String(alert.departmentId), deliveryStatus: result.deliveryStatus },
+  );
+
+  return { _id: String(alert._id), deliveryStatus: result.deliveryStatus, note: result.note };
 }
 
 /**
  * Purpose: List recent alert logs / outbox history for the librarian's department.
  * Inputs: actor Faculty Librarian, departmentId scoped department ID.
- * Outputs: Array of recent LibraryAlert entries.
+ * Outputs: Array of recent LibraryAlert entries and webhook provider flags.
  * Side Effects: Queries LibraryAlert and User collections.
  */
 export async function listDepartmentAlertLog(actor: Actor, departmentId: string) {
@@ -742,19 +809,24 @@ export async function listDepartmentAlertLog(actor: Actor, departmentId: string)
     .lean();
   const userMap = new Map(users.map((u) => [String(u._id), u]));
 
-  return rows.map((row) => {
-    const recipient = userMap.get(String(row.recipientUserId));
-    return {
-      _id: String(row._id),
-      recipientLoginId: recipient?.loginId ?? '—',
-      recipientName: recipient?.displayName ?? 'Member',
-      alertType: row.alertType,
-      channel: row.channel,
-      deliveryStatus: row.deliveryStatus,
-      title: row.title,
-      message: row.message,
-      isRead: row.isRead,
-      createdAt: row.createdAt.toISOString(),
-    };
-  });
+  return {
+    externalProvidersConfigured: getExternalProviderStatus(),
+    items: rows.map((row) => {
+      const recipient = userMap.get(String(row.recipientUserId));
+      return {
+        _id: String(row._id),
+        recipientLoginId: recipient?.loginId ?? '—',
+        recipientName: recipient?.displayName ?? 'Member',
+        alertType: row.alertType,
+        channel: row.channel,
+        deliveryStatus: row.deliveryStatus,
+        providerMessageId: row.providerMessageId ?? null,
+        errorDetail: row.errorDetail ?? null,
+        title: row.title,
+        message: row.message,
+        isRead: row.isRead,
+        createdAt: row.createdAt.toISOString(),
+      };
+    }),
+  };
 }

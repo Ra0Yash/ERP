@@ -115,6 +115,15 @@ async function uniqueLoginId(role: UserRole) {
   }
   throw new Error('Could not allocate a unique login ID.');
 }
+/**
+ * Purpose: Build a MongoDB filter that preserves department scope constraints when querying a specific department ID.
+ * Inputs: Authenticated actor, target department ID string, and optional additional filter fields.
+ * Outputs: MongoDB query filter object combining scope and target ID with $and.
+ * Side Effects: None.
+ */
+function scopedDepartmentFilter(actor: Actor, id: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return { $and: [scopedDepartments(actor), { _id: id, ...extra }] };
+}
 function scopedDepartments(actor: Actor): Record<string, unknown> {
   if (inRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL')) return { deletedAt: null };
   const scopes = departmentScopes(actor);
@@ -184,7 +193,7 @@ adminRouter.patch('/departments/:id', requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL
   try {
     if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Invalid department ID.' }); return; }
     const actor = actorFrom(res); const id = req.params.id;
-    if (!await Department.exists({ ...scopedDepartments(actor), _id: id })) { res.status(404).json({ error: 'Department not found in your authorized scope.' }); return; }
+    if (!await Department.exists(scopedDepartmentFilter(actor, id))) { res.status(404).json({ error: 'Department not found in your authorized scope.' }); return; }
     const patch = departmentPatchSchema.parse(req.body);
     if (patch.status && !inRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL')) { res.status(403).json({ error: 'Only college-level administrators can change department status.' }); return; }
     const record = await Department.findOneAndUpdate({ _id: id, deletedAt: null }, { $set: patch }, { new: true, runValidators: true }).lean();
@@ -200,7 +209,7 @@ adminRouter.patch('/departments/:id/hod', requireAnyRole('IT_CELL_ADMIN', 'PRINC
     if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Invalid department ID.' }); return; }
     const loginId = z.string().trim().min(1).max(40).parse((req.body ?? {}).loginId);
     const actor = actorFrom(res); const departmentId = req.params.id;
-    if (!await Department.exists({ ...scopedDepartments(actor), _id: departmentId, status: 'active' })) { res.status(404).json({ error: 'Department not found in your authorized scope.' }); return; }
+    if (!await Department.exists(scopedDepartmentFilter(actor, departmentId, { status: 'active' }))) { res.status(404).json({ error: 'Department not found in your authorized scope.' }); return; }
     const candidate = await User.findOne({ loginId: loginId.toUpperCase(), status: 'active', deletedAt: null, assignments: { $elemMatch: { role: 'HOD', departmentId } } }).select('displayName loginId').lean();
     if (!candidate) { res.status(400).json({ error: 'Select an active HOD already assigned to this department.' }); return; }
     const previous = await Department.findOne({ _id: departmentId, status: 'active', deletedAt: null }).select('hodUserId').lean();
@@ -220,8 +229,13 @@ adminRouter.get('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (
     if (req.query.status === 'active' || req.query.status === 'inactive') filter.status = req.query.status;
     if (req.query.role && USER_ROLES.includes(String(req.query.role) as UserRole)) {
       const role = String(req.query.role);
-      if (filter.assignments && typeof filter.assignments === 'object' && '$elemMatch' in filter.assignments) (filter.assignments as { $elemMatch: Record<string, unknown> }).$elemMatch.role = role;
-      else filter['assignments.role'] = role;
+      if (filter.assignments && typeof filter.assignments === 'object' && '$elemMatch' in filter.assignments) {
+        const elemMatch = (filter.assignments as { $elemMatch: Record<string, unknown> }).$elemMatch;
+        if ('role' in elemMatch && elemMatch.role !== role) filter._id = null;
+        else elemMatch.role = role;
+      } else {
+        filter['assignments.role'] = role;
+      }
     }
     const query = escapeRegex(String(req.query.q ?? '').trim());
     if (query) filter.$or = [{ loginId: { $regex: query, $options: 'i' } }, { displayName: { $regex: query, $options: 'i' } }, { email: { $regex: query, $options: 'i' } }, { studentId: { $regex: query, $options: 'i' } }];
@@ -315,7 +329,7 @@ adminRouter.put('/settings/delegation', requireAnyRole('IT_CELL_ADMIN'), async (
 adminRouter.get('/departments/:id', requireAnyRole(...adminRoles, 'FACULTY'), async (req, res, next) => {
   try {
     if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Invalid department ID.' }); return; }
-    const record = await Department.findOne({ ...scopedDepartments(actorFrom(res)), _id: req.params.id }).lean();
+    const record = await Department.findOne(scopedDepartmentFilter(actorFrom(res), req.params.id)).lean();
     if (!record) { res.status(404).json({ error: 'Department not found.' }); return; }
     res.json({ data: record });
   } catch (error) { next(error); }
