@@ -9,12 +9,12 @@
 
 ## Verification
 
+- `npm.cmd run build`: passed for both `college-erp-web` (`tsc --noEmit && vite build`) and `college-erp-api` (`tsc -p tsconfig.json`) after installing workspace dependencies from the root lockfile.
 - `npm.cmd run test:parent`: 11/11 tests passed (`node --test modules/shivank-parent/backend/test/*.test.mjs`).
 - `npm.cmd run test:admin`: 12/12 tests passed (`node --test modules/shivank-admin/backend/test/*.test.mjs`).
-- Full TypeScript/Vite build (`npm.cmd run build`) and live MongoDB/HTTP smoke checks were not run because `node_modules` are not installed in this isolated worktree.
+- Live MongoDB/HTTP smoke checks were not run in this session.
 
 ## Next actions
 
-1. Install approved root dependencies (or run in a worktree with installed workspace dependencies) and verify `npm.cmd run build`.
-2. Run `npm run seed:student` followed by `npm run seed:parent` against local MongoDB and smoke-test `/parent` login, child switching, read-only guards, and staff guardian-link verification.
-3. Sync branch changes via pull request into `main` per repository workflow.
+1. Run `npm run seed:student` followed by `npm run seed:parent` against local MongoDB and smoke-test `/parent` login, child switching, read-only guards, guardian inquiries, and staff verification/gate-pass workflows.
+2. Merge PR #9 (`create_bala_module` -> `main`) after review.

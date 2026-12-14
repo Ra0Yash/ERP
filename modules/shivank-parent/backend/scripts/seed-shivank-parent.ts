@@ -1,6 +1,5 @@
-import dotenv from 'dotenv';
-dotenv.config();
-dotenv.config({ path: '../../.env' });
+import { existsSync } from 'node:fs';
+import { loadEnvFile } from 'node:process';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { User } from '../../../shivank-admin/database/models/User.js';
@@ -8,6 +7,12 @@ import { StudentProfile } from '../../../dev-student/database/models/StudentProf
 import { GuardianStudentLink } from '../../database/models/GuardianStudentLink.js';
 import { ParentNotification } from '../../database/models/ParentNotification.js';
 import { ParentProfile } from '../../database/models/ParentProfile.js';
+
+for (const candidate of ['../../.env', '.env']) {
+  if (!process.env.MONGODB_URI && existsSync(candidate)) {
+    loadEnvFile(candidate);
+  }
+}
 
 /**
  * Purpose: Seed synthetic Parent Portal guardian accounts, multi-child/multi-guardian links, and notifications for local development.

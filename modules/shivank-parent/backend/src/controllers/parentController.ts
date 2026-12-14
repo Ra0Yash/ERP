@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { actorFrom } from '../../../../shared/auth/backend/sessionAuth.js';
+import { actorFrom } from '../../../../../shared/auth/backend/sessionAuth.js';
 import {
   authorizedChildFrom,
   guardianLinksFrom,
