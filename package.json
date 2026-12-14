@@ -10,6 +10,7 @@
     "build": "npm run build --workspace college-erp-web && npm run build --workspace college-erp-api",
     "bootstrap-admin": "npm run bootstrap-admin --workspace college-erp-api",
     "seed:student": "npm run seed:student --workspace college-erp-api",
-    "test:admin": "node --test modules/shivank-admin/backend/test/*.test.mjs"
+    "test:admin": "node --test modules/shivank-admin/backend/test/*.test.mjs",
+    "test:admin:http": "npm exec --workspace college-erp-api -- tsx --test test/adminHttp.test.ts"
   }
 }
