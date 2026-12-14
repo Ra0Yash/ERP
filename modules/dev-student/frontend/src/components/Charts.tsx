@@ -1,5 +1,11 @@
 import { formatCurrencyInr, type SubjectAttendancePoint } from '../api';
 
+/**
+ * Purpose: Render a Swiss-style subject attendance bar chart with a 75% minimum threshold rule.
+ * Inputs: subjects array of SubjectAttendancePoint.
+ * Outputs: Accessible SVG bar graph or empty state.
+ * Side Effects: None.
+ */
 export function AttendanceSubjectBarGraph({ subjects }: { subjects: SubjectAttendancePoint[] }) {
   if (subjects.length === 0) {
     return <div className="empty-state">No subject attendance data matches your filter.</div>;
@@ -30,18 +36,18 @@ export function AttendanceSubjectBarGraph({ subjects }: { subjects: SubjectAtten
                 y1={y}
                 x2={width - padRight}
                 y2={y}
-                stroke={isThreshold ? '#f0a25c' : '#edf1f6'}
+                stroke={isThreshold ? '#B83232' : '#D9D8D2'}
                 strokeDasharray={isThreshold ? '4 4' : undefined}
                 strokeWidth={isThreshold ? 1.5 : 1}
               />
-              <text x={padLeft - 8} y={y + 3} textAnchor="end" fontSize="10" fill={isThreshold ? '#c97b2c' : '#8b97a8'}>
+              <text x={padLeft - 8} y={y + 3} textAnchor="end" fontSize="10" fill={isThreshold ? '#B83232' : '#76756F'}>
                 {tick}%
               </text>
             </g>
           );
         })}
 
-        <text x={width - padRight} y={y75 - 5} textAnchor="end" fontSize="9" fill="#c97b2c" fontWeight="600">
+        <text x={width - padRight} y={y75 - 5} textAnchor="end" fontSize="9" fill="#B83232" fontWeight="700">
           75% Min
         </text>
 
@@ -52,20 +58,20 @@ export function AttendanceSubjectBarGraph({ subjects }: { subjects: SubjectAtten
           const barX = centerX - barW / 2;
           const barY = padTop + plotH - barH;
           const low = clamped < 75;
-          const fill = low ? '#f0a25c' : '#178f73';
-          const bgFill = low ? '#fff5ea' : '#eaf7f3';
+          const fill = low ? '#B83232' : '#171717';
+          const bgFill = low ? '#F8ECEC' : '#EEEDE7';
 
           return (
             <g key={subj.courseCode}>
-              <rect x={barX} y={padTop} width={barW} height={plotH} rx="6" fill={bgFill} />
-              <rect x={barX} y={barY} width={barW} height={barH} rx="6" fill={fill} />
-              <text x={centerX} y={barY - 6} textAnchor="middle" fontSize="10" fontWeight="700" fill={low ? '#c97b2c' : '#178f73'}>
+              <rect x={barX} y={padTop} width={barW} height={plotH} rx="1" fill={bgFill} />
+              <rect x={barX} y={barY} width={barW} height={barH} rx="1" fill={fill} />
+              <text x={centerX} y={barY - 6} textAnchor="middle" fontSize="10" fontWeight="700" fill={low ? '#B83232' : '#171717'}>
                 {clamped}%
               </text>
-              <text x={centerX} y={height - 22} textAnchor="middle" fontSize="10" fontWeight="700" fill="#293c54">
+              <text x={centerX} y={height - 22} textAnchor="middle" fontSize="10" fontWeight="700" fill="#171717">
                 {subj.courseCode}
               </text>
-              <text x={centerX} y={height - 9} textAnchor="middle" fontSize="9" fill="#8b97a8">
+              <text x={centerX} y={height - 9} textAnchor="middle" fontSize="9" fill="#76756F">
                 {subj.attendedClasses}/{subj.totalClasses}
               </text>
             </g>
@@ -76,6 +82,12 @@ export function AttendanceSubjectBarGraph({ subjects }: { subjects: SubjectAtten
   );
 }
 
+/**
+ * Purpose: Render a restrained Swiss donut breakdown chart for billed, submitted, and due student fees.
+ * Inputs: totalBilled, totalPaid, and totalDue numeric amounts in INR.
+ * Outputs: SVG donut chart with tabular legend.
+ * Side Effects: None.
+ */
 export function FeeDonutChart({
   totalBilled,
   totalPaid,
@@ -96,7 +108,7 @@ export function FeeDonutChart({
   return (
     <div className="donut-wrap">
       <svg width="144" height="144" viewBox="0 0 144 144" role="img" aria-label="Fee breakdown chart">
-        <circle cx="72" cy="72" r={radius} fill="none" stroke="#f2e6d8" strokeWidth="16" />
+        <circle cx="72" cy="72" r={radius} fill="none" stroke="#EEEDE7" strokeWidth="14" />
         {safeTotal > 0 && (
           <>
             <circle
@@ -104,8 +116,8 @@ export function FeeDonutChart({
               cy="72"
               r={radius}
               fill="none"
-              stroke="#f0a25c"
-              strokeWidth="16"
+              stroke="#B83232"
+              strokeWidth="14"
               strokeDasharray={`${dueDash} ${circumference}`}
               strokeDashoffset={-paidDash}
               transform="rotate(-90 72 72)"
@@ -115,33 +127,33 @@ export function FeeDonutChart({
               cy="72"
               r={radius}
               fill="none"
-              stroke="#178f73"
-              strokeWidth="16"
+              stroke="#171717"
+              strokeWidth="14"
               strokeDasharray={`${paidDash} ${circumference}`}
               transform="rotate(-90 72 72)"
             />
           </>
         )}
-        <text x="72" y="69" textAnchor="middle" fontSize="18" fontWeight="800" fill="#1b2d45">
+        <text x="72" y="69" textAnchor="middle" fontSize="18" fontWeight="700" fill="#171717">
           {paidPct}%
         </text>
-        <text x="72" y="86" textAnchor="middle" fontSize="10" fill="#7c8b9e">
+        <text x="72" y="86" textAnchor="middle" fontSize="10" fill="#76756F">
           Submitted
         </text>
       </svg>
 
       <div className="donut-legend">
         <div className="legend-row">
-          <span><i className="legend-dot" style={{ background: '#36506e' }} />Total Fee</span>
+          <span><i className="legend-dot" style={{ background: '#52524E' }} />Total Fee</span>
           <strong>{formatCurrencyInr(totalBilled)}</strong>
         </div>
         <div className="legend-row">
-          <span><i className="legend-dot" style={{ background: '#178f73' }} />Submitted Fee</span>
-          <strong style={{ color: '#178f73' }}>{formatCurrencyInr(totalPaid)}</strong>
+          <span><i className="legend-dot" style={{ background: '#171717' }} />Submitted Fee</span>
+          <strong style={{ color: 'var(--status-success)' }}>{formatCurrencyInr(totalPaid)}</strong>
         </div>
         <div className="legend-row">
-          <span><i className="legend-dot" style={{ background: '#f0a25c' }} />Due Fee</span>
-          <strong style={{ color: totalDue > 0 ? '#c97b2c' : '#178f73' }}>{formatCurrencyInr(totalDue)}</strong>
+          <span><i className="legend-dot" style={{ background: '#B83232' }} />Due Fee</span>
+          <strong style={{ color: totalDue > 0 ? 'var(--accent-red)' : 'var(--status-success)' }}>{formatCurrencyInr(totalDue)}</strong>
         </div>
       </div>
     </div>

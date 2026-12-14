@@ -408,17 +408,17 @@ export function FeesView({
 <meta charset="utf-8" />
 <title>Fee Receipt - ${escapeHtml(rcpt.receiptNo)}</title>
 <style>
-  body { font-family: 'Segoe UI', Arial, sans-serif; color: #152238; margin: 32px; background: #f8fafc; }
-  .sheet { max-width: 720px; margin: 0 auto; background: #fff; border: 1px solid #dbe3ee; border-radius: 12px; padding: 28px; }
-  .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #178f73; padding-bottom: 14px; margin-bottom: 18px; }
-  h1 { margin: 0; font-size: 20px; color: #10233f; }
-  .sub { font-size: 12px; color: #64748b; margin-top: 4px; }
-  .badge { background: #eaf7f1; color: #178f73; font-weight: 700; padding: 5px 10px; border-radius: 99px; font-size: 11px; }
+  body { font-family: 'Inter', 'Segoe UI', Arial, sans-serif; color: #171717; margin: 32px; background: #F6F5F0; }
+  .sheet { max-width: 720px; margin: 0 auto; background: #fff; border: 1px solid #D9D8D2; border-radius: 2px; padding: 28px; }
+  .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #171717; padding-bottom: 14px; margin-bottom: 18px; }
+  h1 { margin: 0; font-size: 20px; color: #171717; }
+  .sub { font-size: 12px; color: #52524E; margin-top: 4px; }
+  .badge { background: #EBF3EF; color: #1F6B4E; border: 1px solid #C6DDD2; font-weight: 700; padding: 4px 10px; border-radius: 2px; font-size: 11px; }
   table { width: 100%; border-collapse: collapse; margin-top: 14px; }
-  th, td { text-align: left; padding: 10px 12px; border: 1px solid #e2e8f0; font-size: 13px; }
-  th { background: #f1f5f9; color: #475569; width: 34%; }
-  .total { font-size: 16px; font-weight: 800; color: #178f73; }
-  .foot { margin-top: 22px; font-size: 11px; color: #64748b; display: flex; justify-content: space-between; }
+  th, td { text-align: left; padding: 10px 12px; border: 1px solid #D9D8D2; font-size: 13px; }
+  th { background: #F6F5F0; color: #52524E; width: 34%; }
+  .total { font-size: 16px; font-weight: 700; color: #1F6B4E; }
+  .foot { margin-top: 22px; font-size: 11px; color: #76756F; display: flex; justify-content: space-between; }
 </style>
 </head>
 <body>
@@ -514,8 +514,8 @@ export function FeesView({
               </div>
               <div className="kv-grid">
                 <div className="kv-item"><div className="kv-label">Total Fee</div><div className="kv-value" style={{ fontSize: 18 }}>{formatCurrencyInr(data.totalBilled)}</div></div>
-                <div className="kv-item"><div className="kv-label">Submitted Fee</div><div className="kv-value" style={{ fontSize: 18, color: '#178f73' }}>{formatCurrencyInr(data.totalPaid)}</div></div>
-                <div className="kv-item"><div className="kv-label">Pending Due</div><div className="kv-value" style={{ fontSize: 18, color: data.totalDue > 0 ? '#c97b2c' : '#178f73' }}>{formatCurrencyInr(data.totalDue)}</div></div>
+                <div className="kv-item"><div className="kv-label">Submitted Fee</div><div className="kv-value" style={{ fontSize: 18, color: 'var(--status-success)' }}>{formatCurrencyInr(data.totalPaid)}</div></div>
+                <div className="kv-item"><div className="kv-label">Pending Due</div><div className="kv-value" style={{ fontSize: 18, color: data.totalDue > 0 ? 'var(--accent-red)' : 'var(--status-success)' }}>{formatCurrencyInr(data.totalDue)}</div></div>
                 <div className="kv-item"><div className="kv-label">Payment Mode</div><div className="kv-value">Accounts Counter / Pending Online Gateway</div></div>
               </div>
             </section>
@@ -677,14 +677,14 @@ export function LibraryView({
 <meta charset="utf-8" />
 <title>Library Fine Challan - ${escapeHtml(book.issueId)}</title>
 <style>
-  body { font-family: 'Segoe UI', Arial, sans-serif; color: #152238; margin: 32px; background: #f8fafc; }
-  .sheet { max-width: 680px; margin: 0 auto; background: #fff; border: 1px solid #dbe3ee; border-radius: 12px; padding: 26px; }
-  h1 { margin: 0 0 4px; font-size: 19px; color: #10233f; }
-  .sub { font-size: 12px; color: #64748b; margin-bottom: 16px; }
+  body { font-family: 'Inter', 'Segoe UI', Arial, sans-serif; color: #171717; margin: 32px; background: #F6F5F0; }
+  .sheet { max-width: 680px; margin: 0 auto; background: #fff; border: 1px solid #D9D8D2; border-radius: 2px; padding: 26px; }
+  h1 { margin: 0 0 4px; font-size: 19px; color: #171717; }
+  .sub { font-size: 12px; color: #52524E; margin-bottom: 16px; }
   table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: left; padding: 10px 12px; border: 1px solid #e2e8f0; font-size: 13px; }
-  th { background: #f1f5f9; width: 36%; }
-  .fine { font-size: 16px; font-weight: 800; color: #c24b4b; }
+  th, td { text-align: left; padding: 10px 12px; border: 1px solid #D9D8D2; font-size: 13px; }
+  th { background: #F6F5F0; width: 36%; }
+  .fine { font-size: 16px; font-weight: 700; color: #B83232; }
 </style>
 </head>
 <body>
@@ -753,7 +753,7 @@ export function LibraryView({
         </article>
         <article className="metric-card">
           <div className="metric-top"><span className="metric-label">Total Accrued Fine</span></div>
-          <div className="metric-number" style={{ color: (data?.totalFineInr ?? 0) > 0 ? '#c24b4b' : '#178f73' }}>
+          <div className="metric-number" style={{ color: (data?.totalFineInr ?? 0) > 0 ? 'var(--accent-red)' : 'var(--status-success)' }}>
             {formatCurrencyInr(data?.totalFineInr ?? 0)}
           </div>
           <div className="metric-foot">{formatCurrencyInr(data?.finePerDayInr ?? 10)} per missed day</div>

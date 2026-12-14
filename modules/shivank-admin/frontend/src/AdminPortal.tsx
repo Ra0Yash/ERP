@@ -174,6 +174,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
       await request('/auth/login', csrf, { method: 'POST', body: JSON.stringify({ loginId, password }) });
       setPassword('');
       await refreshSession();
+      window.dispatchEvent(new Event('campusos:auth-changed'));
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : 'Sign in failed.');
     }
@@ -191,6 +192,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
     } finally {
       setUser(null);
       setSection('Dashboard');
+      window.dispatchEvent(new Event('campusos:auth-changed'));
     }
   }
 

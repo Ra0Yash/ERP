@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { StatStrip, SwissIcon } from '../../../../../shared/components/src';
 import {
   formatParentDate,
   parentRequest,
@@ -127,63 +128,40 @@ export function ChildOverviewView({
         </div>
       )}
 
-      <div className="metric-grid">
-        <article className="metric-card">
-          <div className="metric-top">
-            <span className="metric-label">Overall Attendance</span>
-            <span className="metric-icon" style={{ background: '#e9f8f2', color: '#178f73' }}>◷</span>
-          </div>
-          <div className="metric-number">
-            {data.metrics.overallAttendancePercent !== null ? `${data.metrics.overallAttendancePercent}%` : '—'}
-          </div>
-          <div className="metric-foot">
-            {data.metrics.attendedClasses !== null && data.metrics.totalClasses !== null
-              ? `${data.metrics.attendedClasses} of ${data.metrics.totalClasses} classes attended`
-              : 'Attendance scope disabled'}
-          </div>
-        </article>
-
-        <article className="metric-card">
-          <div className="metric-top">
-            <span className="metric-label">Academic Progress</span>
-            <span className="metric-icon" style={{ background: '#eef4ff', color: '#3967c9' }}>▤</span>
-          </div>
-          <div className="metric-number">
-            {data.metrics.enrolledCourses !== null ? data.metrics.enrolledCourses : '—'}
-          </div>
-          <div className="metric-foot">
-            {data.metrics.pendingAssignments !== null
-              ? `${data.metrics.pendingAssignments} pending · ${data.metrics.gradedAssignments ?? 0} graded`
-              : 'Academics scope disabled'}
-          </div>
-        </article>
-
-        <article className="metric-card">
-          <div className="metric-top">
-            <span className="metric-label">Latest Published SGPA</span>
-            <span className="metric-icon" style={{ background: '#fff5ea', color: '#d4842a' }}>✎</span>
-          </div>
-          <div className="metric-number">
-            {data.metrics.latestSgpa !== null ? data.metrics.latestSgpa.toFixed(2) : '—'}
-          </div>
-          <div className="metric-foot">
-            {data.metrics.latestCgpa !== null ? `Cumulative CGPA: ${data.metrics.latestCgpa.toFixed(2)}` : 'No published result yet'}
-          </div>
-        </article>
-
-        <article className="metric-card">
-          <div className="metric-top">
-            <span className="metric-label">Authorized Fee Balance</span>
-            <span className="metric-icon" style={{ background: '#fff0f1', color: '#c44d58' }}>₹</span>
-          </div>
-          <div className="metric-number">{formatInr(data.metrics.totalFeeDue)}</div>
-          <div className="metric-foot">
-            {data.metrics.totalFeePaid !== null
-              ? `Paid ${formatInr(data.metrics.totalFeePaid)} of ${formatInr(data.metrics.totalFeeBilled)}`
-              : 'Fee ledger unavailable'}
-          </div>
-        </article>
-      </div>
+      <StatStrip
+        items={[
+          {
+            label: 'Overall Attendance',
+            value: data.metrics.overallAttendancePercent !== null ? `${data.metrics.overallAttendancePercent}%` : '—',
+            note:
+              data.metrics.attendedClasses !== null && data.metrics.totalClasses !== null
+                ? `${data.metrics.attendedClasses} of ${data.metrics.totalClasses} classes attended`
+                : 'Attendance scope disabled',
+          },
+          {
+            label: 'Academic Progress',
+            value: data.metrics.enrolledCourses !== null ? data.metrics.enrolledCourses : '—',
+            note:
+              data.metrics.pendingAssignments !== null
+                ? `${data.metrics.pendingAssignments} pending · ${data.metrics.gradedAssignments ?? 0} graded`
+                : 'Academics scope disabled',
+          },
+          {
+            label: 'Latest Published SGPA',
+            value: data.metrics.latestSgpa !== null ? data.metrics.latestSgpa.toFixed(2) : '—',
+            note:
+              data.metrics.latestCgpa !== null ? `Cumulative CGPA: ${data.metrics.latestCgpa.toFixed(2)}` : 'No published result yet',
+          },
+          {
+            label: 'Authorized Fee Balance',
+            value: formatInr(data.metrics.totalFeeDue),
+            note:
+              data.metrics.totalFeePaid !== null
+                ? `Paid ${formatInr(data.metrics.totalFeePaid)} of ${formatInr(data.metrics.totalFeeBilled)}`
+                : 'Fee ledger unavailable',
+          },
+        ]}
+      />
 
       <div className="parent-two-col">
         <section className="panel">
@@ -503,7 +481,7 @@ export function ChildAttendanceView({ child, refresh }: { child: VerifiedChildSu
               <div className="notifications">
                 {data.upcomingHolidays.map((holiday) => (
                   <div key={holiday.id} className="notice">
-                    <div className="notice-mark">⌂</div>
+                    <div className="notice-mark" aria-hidden="true"><SwissIcon name="calendar" size={13} /></div>
                     <div>
                       <div className="notice-title">{holiday.title} — {formatParentDate(holiday.date)}</div>
                       <div className="notice-copy">{holiday.description || holiday.holidayType}</div>

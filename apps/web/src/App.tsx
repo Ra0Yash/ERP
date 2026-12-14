@@ -25,14 +25,14 @@ function readExplicitPortal(): PortalMode | null {
 }
 
 /**
- * Purpose: Root ERP portal shell routing users across Administration, Student, Library, and Parent portals using the shared session.
+ * Purpose: Root ERP portal shell routing users across Administration, Student, Library, and Parent portals using one unified topbar switcher.
  * Inputs: None.
- * Outputs: Active portal React element.
- * Side Effects: Checks /api/auth/me once when URL does not specify a portal and updates URL on portal switches.
+ * Outputs: Active portal React element with role-scoped portalSwitcher.
+ * Side Effects: Checks /api/auth/me for role-scoped switching and updates URL on portal switches.
  */
 export default function App() {
   const [portal, setPortal] = useState<PortalMode>(() => readExplicitPortal() ?? 'admin');
-  const [checkedSession, setCheckedSession] = useState<boolean>(() => readExplicitPortal() !== null);
+  const [roles, setRoles] = useState<string[]>([]);
 
   useEffect(() => {
     const syncFromLocation = () => {
@@ -48,20 +48,29 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (checkedSession) return;
-    fetch('/api/auth/me', { credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((payload: { data?: { assignments?: Array<{ role: string }> } } | null) => {
-        const assignments = payload?.data?.assignments ?? [];
-        if (assignments.length > 0 && !assignments.some((entry) => ADMIN_ROLES.has(entry.role))) {
-          if (assignments.some((entry) => entry.role === 'STUDENT')) setPortal('student');
-          else if (assignments.some((entry) => entry.role === 'PARENT')) setPortal('parent');
-          else setPortal('library');
-        }
-      })
-      .catch(() => undefined)
-      .finally(() => setCheckedSession(true));
-  }, [checkedSession]);
+    let active = true;
+    const syncRoles = () => {
+      fetch('/api/auth/me', { credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((payload: { data?: { assignments?: Array<{ role: string }> } } | null) => {
+          if (!active) return;
+          const userRoles = (payload?.data?.assignments ?? []).map((entry) => entry.role);
+          setRoles(userRoles);
+          if (!readExplicitPortal() && userRoles.length > 0 && !userRoles.some((role) => ADMIN_ROLES.has(role))) {
+            if (userRoles.includes('STUDENT')) setPortal('student');
+            else if (userRoles.includes('PARENT')) setPortal('parent');
+            else setPortal('library');
+          }
+        })
+        .catch(() => undefined);
+    };
+    syncRoles();
+    window.addEventListener('campusos:auth-changed', syncRoles);
+    return () => {
+      active = false;
+      window.removeEventListener('campusos:auth-changed', syncRoles);
+    };
+  }, []);
 
   /**
    * Purpose: Switch the active portal view and synchronize browser URL.
@@ -82,36 +91,43 @@ export default function App() {
     setPortal(next);
   }
 
-  const portalSwitcher: PortalSwitchOption[] = [
-    { id: 'admin', label: 'Admin', active: portal === 'admin', onClick: () => switchPortal('admin') },
-    { id: 'student', label: 'Student', active: portal === 'student', onClick: () => switchPortal('student') },
-    { id: 'library', label: 'Library', active: portal === 'library', onClick: () => switchPortal('library') },
-    { id: 'parent', label: 'Parent', active: portal === 'parent', onClick: () => switchPortal('parent') },
-  ];
+  const isAdmin = roles.some((role) => ADMIN_ROLES.has(role));
+  const isStudent = roles.includes('STUDENT');
+  const isParent = roles.includes('PARENT');
 
-  if (portal === 'student') {
-    return (
-      <>
-        <button
-          type="button"
-          className="btn btn-light btn-sm"
-          style={{ position: 'fixed', top: 14, right: 18, zIndex: 25 }}
-          onClick={() => switchPortal('library')}
-        >
-          Library Portal
-        </button>
-        <StudentPortal />
-      </>
+  const portalSwitcher: PortalSwitchOption[] = [];
+  if (isAdmin) {
+    portalSwitcher.push(
+      { id: 'admin', label: 'Admin', active: portal === 'admin', onClick: () => switchPortal('admin') },
+      { id: 'student', label: 'Student', active: portal === 'student', onClick: () => switchPortal('student') },
+      { id: 'library', label: 'Library', active: portal === 'library', onClick: () => switchPortal('library') },
+      { id: 'parent', label: 'Parent', active: portal === 'parent', onClick: () => switchPortal('parent') },
+    );
+  } else if (isStudent) {
+    portalSwitcher.push(
+      { id: 'student', label: 'Student', active: portal === 'student', onClick: () => switchPortal('student') },
+      { id: 'library', label: 'Library', active: portal === 'library', onClick: () => switchPortal('library') },
+    );
+  } else if (isParent && roles.some((r) => ['FACULTY', 'STAFF'].includes(r))) {
+    portalSwitcher.push(
+      { id: 'parent', label: 'Parent', active: portal === 'parent', onClick: () => switchPortal('parent') },
+      { id: 'library', label: 'Library', active: portal === 'library', onClick: () => switchPortal('library') },
     );
   }
 
+  const switcherProp = portalSwitcher.length > 1 ? portalSwitcher : undefined;
+
+  if (portal === 'student') {
+    return <StudentPortal portalSwitcher={switcherProp} />;
+  }
+
   if (portal === 'library') {
-    return <LibraryPortal onSwitchToAdmin={() => switchPortal('admin')} />;
+    return <LibraryPortal onSwitchToAdmin={() => switchPortal('admin')} portalSwitcher={switcherProp} />;
   }
 
   if (portal === 'parent') {
-    return <ParentPortal onSwitchToAdmin={() => switchPortal('admin')} />;
+    return <ParentPortal onSwitchToAdmin={() => switchPortal('admin')} portalSwitcher={switcherProp} />;
   }
 
-  return <AdminPortal portalSwitcher={portalSwitcher} />;
+  return <AdminPortal portalSwitcher={switcherProp} />;
 }

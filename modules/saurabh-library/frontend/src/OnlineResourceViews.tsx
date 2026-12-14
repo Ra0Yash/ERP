@@ -279,8 +279,8 @@ export function OnlineResourcesBrowseView({
                       />
                     </td>
                     <td>
-                      <button className="btn" onClick={() => void toggleBookmark(item)} title="Bookmark resource">
-                        {item.bookmarked ? '★ Saved' : '☆ Save'}
+                      <button className="btn btn-sm" onClick={() => void toggleBookmark(item)} title="Bookmark resource">
+                        {item.bookmarked ? 'Saved' : 'Save'}
                       </button>{' '}
                       {href !== '#' ? (
                         <a

@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
+  PortalShell,
+  StatStrip,
+  SwissAuthCard,
+  type NavGroupSpec,
+  type PortalSwitchOption,
+} from '../../../../shared/components/src';
+import {
   CirculationDeskView,
   DepartmentLibrariansView,
   DepartmentRequestsView,
@@ -40,44 +47,18 @@ type LibrarySection =
   | 'Department Librarians';
 
 /**
- * Purpose: Render the CampusOS brand header for the Library Portal sidebar and login screen.
- * Inputs: None.
- * Outputs: Brand JSX element.
- * Side Effects: None.
- */
-function LibraryBrand() {
-  return (
-    <div className="brand">
-      <div className="brand-mark">L</div>
-      <div>
-        <div className="brand-name">CampusOS</div>
-        <div className="brand-sub">Library Portal</div>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Purpose: Compute short 1-2 character initials from a display name for avatar chips.
- * Inputs: name user display name.
- * Outputs: Uppercase initials string.
- * Side Effects: None.
- */
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('');
-}
-
-/**
  * Purpose: Main Library Portal entry component providing borrower self-service, cross-department catalog, librarian desk, and Dean/Admin appointment views.
  * Inputs: optional onSwitchToAdmin callback to switch to Administration console when user has admin roles.
  * Outputs: Full Library Portal React UI.
  * Side Effects: Manages session auth, CSRF tokens, and library API requests.
  */
-export default function LibraryPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: () => void }) {
+export default function LibraryPortal({
+  onSwitchToAdmin,
+  portalSwitcher,
+}: {
+  onSwitchToAdmin?: () => void;
+  portalSwitcher?: PortalSwitchOption[];
+}) {
   const [csrf, setCsrf] = useState('');
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [context, setContext] = useState<LibraryContextData | null>(null);
@@ -91,7 +72,6 @@ export default function LibraryPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: (
   const [section, setSection] = useState<LibrarySection>('Catalog');
   const [activeDeptId, setActiveDeptId] = useState('');
   const [query, setQuery] = useState('');
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [toast, setToast] = useState('');
   const [dataRefresh, setDataRefresh] = useState(0);
   const [unreadAlerts, setUnreadAlerts] = useState(0);
@@ -158,6 +138,7 @@ export default function LibraryPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: (
       });
       setPassword('');
       await refreshSession();
+      window.dispatchEvent(new Event('campusos:auth-changed'));
     } catch (cause) {
       setLoginError(cause instanceof Error ? cause.message : 'Sign in failed.');
     }
@@ -176,6 +157,7 @@ export default function LibraryPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: (
       setUser(null);
       setContext(null);
       setSection('Catalog');
+      window.dispatchEvent(new Event('campusos:auth-changed'));
     }
   }
 
@@ -199,67 +181,60 @@ export default function LibraryPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: (
   function changeSection(next: LibrarySection) {
     setSection(next);
     setQuery('');
-    setMobileOpen(false);
   }
 
   if (loadingSession) {
     return (
-      <div className="login-wrap">
-        <div className="login-card">
-          <LibraryBrand />
-          <p>Checking your secure session…</p>
-        </div>
-      </div>
+      <SwissAuthCard portalLabel="Library Portal" mark="L">
+        <p>Checking your secure session…</p>
+      </SwissAuthCard>
     );
   }
 
   if (!user) {
     return (
-      <div className="login-wrap">
-        <div className="login-card">
-          <LibraryBrand />
-          <h1>Library Sign In</h1>
-          <p>Sign in with your college Login ID to browse books, borrow across departments, or manage your department library.</p>
-          <form className="login-form" onSubmit={handleLogin}>
-            <div className="field">
-              <label htmlFor="libLoginId">Login ID</label>
-              <input
-                className="input"
-                id="libLoginId"
-                autoComplete="username"
-                value={loginId}
-                onChange={(e) => setLoginId(e.target.value)}
-                required
-              />
+      <SwissAuthCard portalLabel="Library Portal" mark="L">
+        <h1>Library Sign In</h1>
+        <p>Sign in with your college Login ID to browse books, borrow across departments, or manage your department library.</p>
+        <form className="login-form" onSubmit={handleLogin}>
+          <div className="field">
+            <label htmlFor="libLoginId">Login ID</label>
+            <input
+              className="input"
+              id="libLoginId"
+              autoComplete="username"
+              value={loginId}
+              onChange={(e) => setLoginId(e.target.value)}
+              required
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="libPassword">Password</label>
+            <input
+              className="input"
+              id="libPassword"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </div>
+          {loginError && (
+            <div className="login-error" role="alert">
+              {loginError}
             </div>
-            <div className="field">
-              <label htmlFor="libPassword">Password</label>
-              <input
-                className="input"
-                id="libPassword"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-            </div>
-            {loginError && (
-              <div className="login-error" role="alert">
-                {loginError}
-              </div>
-            )}
-            <button className="btn btn-primary" type="submit">
-              Sign in securely
+          )}
+          <button className="btn btn-primary" type="submit">
+            Sign in securely
+          </button>
+          {onSwitchToAdmin && (
+            <button type="button" className="btn" onClick={onSwitchToAdmin}>
+              Go to Administration Sign In
             </button>
-            {onSwitchToAdmin && (
-              <button type="button" className="btn" onClick={onSwitchToAdmin}>
-                Go to Administration Sign In
-              </button>
-            )}
-          </form>
-        </div>
-      </div>
+          )}
+        </form>
+      </SwissAuthCard>
     );
   }
 
@@ -269,23 +244,20 @@ export default function LibraryPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: (
 
   if (!context) {
     return (
-      <div className="login-wrap">
-        <div className="login-card">
-          <LibraryBrand />
-          <h1>Library access unavailable</h1>
-          <p>{contextError || 'Your account cannot access the Library Portal right now.'}</p>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn" onClick={() => void handleLogout()}>
-              Sign out
+      <SwissAuthCard portalLabel="Library Portal" mark="L">
+        <h1>Library access unavailable</h1>
+        <p>{contextError || 'Your account cannot access the Library Portal right now.'}</p>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button className="btn" onClick={() => void handleLogout()}>
+            Sign out
+          </button>
+          {onSwitchToAdmin && (
+            <button className="btn btn-primary" onClick={onSwitchToAdmin}>
+              Administration
             </button>
-            {onSwitchToAdmin && (
-              <button className="btn btn-primary" onClick={onSwitchToAdmin}>
-                Administration
-              </button>
-            )}
-          </div>
+          )}
         </div>
-      </div>
+      </SwissAuthCard>
     );
   }
 
@@ -303,283 +275,193 @@ export default function LibraryPortal({ onSwitchToAdmin }: { onSwitchToAdmin?: (
     ? 'FACULTY LIBRARIAN'
     : (user.assignments[0]?.role?.replaceAll('_', ' ') ?? 'MEMBER');
 
-  return (
-    <div className="app-shell">
-      <div className={`mobile-overlay ${mobileOpen ? 'show' : ''}`} onClick={() => setMobileOpen(false)} />
-      <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
-        <LibraryBrand />
-        <div className="nav-label">Borrow & Explore</div>
-        <nav className="nav-list">
-          {(['Catalog', 'Online Resources', 'My Issued Books', 'My Requests', 'Alerts', 'No-Dues Clearance'] as LibrarySection[]).map((item) => (
-            <button
-              key={item}
-              className={`nav-item ${section === item ? 'active' : ''}`}
-              onClick={() => changeSection(item)}
-            >
-              <span className="nav-icon" aria-hidden="true">
-                {item === 'Catalog'
-                  ? '▤'
-                  : item === 'Online Resources'
-                    ? '⌁'
-                    : item === 'My Issued Books'
-                      ? '⇄'
-                      : item === 'My Requests'
-                        ? '◷'
-                        : item === 'Alerts'
-                          ? '!'
-                          : '✓'}
-              </span>
-              {item}
-              {item === 'Alerts' && unreadAlerts > 0 && (
-                <span className="trend" style={{ marginLeft: 'auto' }}>
-                  {unreadAlerts}
-                </span>
-              )}
-            </button>
+  const navGroups: NavGroupSpec[] = [
+    {
+      label: 'Borrow & Explore',
+      items: [
+        { id: 'Catalog', label: 'Catalog', icon: 'academics' },
+        { id: 'Online Resources', label: 'Online Resources', icon: 'faculty' },
+        { id: 'My Issued Books', label: 'My Issued Books', icon: 'refresh' },
+        { id: 'My Requests', label: 'My Requests', icon: 'clock' },
+        { id: 'Alerts', label: 'Alerts', icon: 'bell', badge: unreadAlerts },
+        { id: 'No-Dues Clearance', label: 'No-Dues Clearance', icon: 'check' },
+      ],
+    },
+    ...(context.capabilities.isLibrarian
+      ? [
+          {
+            label: 'Librarian Desk',
+            items: [
+              { id: 'Department Overview', label: 'Department Overview', icon: 'home' as const },
+              { id: 'Manage Books', label: 'Manage Books', icon: 'department' as const },
+              { id: 'Online Resources & Mapping', label: 'Online Resources & Mapping', icon: 'academics' as const },
+              { id: 'Circulation & Fines', label: 'Circulation & Fines', icon: 'finance' as const },
+              { id: 'Department Requests', label: 'Department Requests', icon: 'exam' as const },
+              { id: 'Policy & Clearance', label: 'Policy & Clearance', icon: 'settings' as const },
+            ],
+          },
+        ]
+      : []),
+    ...(context.capabilities.isFacultyPublisher && !context.capabilities.isLibrarian && activeFacultyDept
+      ? [
+          {
+            label: 'Faculty Notes',
+            items: [{ id: 'Faculty Subject Notes', label: 'Subject Notes & Material', icon: 'faculty' as const }],
+          },
+        ]
+      : []),
+    {
+      label: 'Governance',
+      items: [{ id: 'Department Librarians', label: 'Department Librarians', icon: 'users' }],
+    },
+  ];
+
+  const resolvedSwitcher: PortalSwitchOption[] | undefined =
+    portalSwitcher ??
+    (canSwitchAdmin && onSwitchToAdmin ? [{ id: 'admin', label: 'Admin Console', onClick: onSwitchToAdmin }] : undefined);
+
+  const deptSelectorExtra =
+    context.capabilities.isLibrarian && managedDepartments.length > 1 ? (
+      <div style={{ padding: '8px 4px 0' }}>
+        <div className="nav-label" style={{ paddingLeft: 4 }}>Managed Department</div>
+        <select
+          className="input"
+          style={{ width: '100%', height: 32, fontSize: 11 }}
+          value={activeDept?._id ?? ''}
+          onChange={(e) => setActiveDeptId(e.target.value)}
+        >
+          {managedDepartments.map((dept) => (
+            <option key={dept._id} value={dept._id}>
+              {dept.name}
+            </option>
           ))}
-        </nav>
+        </select>
+      </div>
+    ) : undefined;
 
-        {context.capabilities.isLibrarian && (
-          <>
-            <div className="nav-label">Librarian Desk</div>
-            {managedDepartments.length > 1 && (
-              <div style={{ padding: '0 8px 8px' }}>
-                <select
-                  className="input"
-                  style={{ width: '100%', height: 30, fontSize: 11 }}
-                  value={activeDept?._id ?? ''}
-                  onChange={(e) => setActiveDeptId(e.target.value)}
-                >
-                  {managedDepartments.map((dept) => (
-                    <option key={dept._id} value={dept._id}>
-                      {dept.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <nav className="nav-list">
-              {(
-                [
-                  'Department Overview',
-                  'Manage Books',
-                  'Online Resources & Mapping',
-                  'Circulation & Fines',
-                  'Department Requests',
-                  'Policy & Clearance',
-                ] as LibrarySection[]
-              ).map((item) => (
-                <button
-                  key={item}
-                  className={`nav-item ${section === item ? 'active' : ''}`}
-                  onClick={() => changeSection(item)}
-                >
-                  <span className="nav-icon" aria-hidden="true">
-                    {item === 'Department Overview'
-                      ? '⌂'
-                      : item === 'Manage Books'
-                        ? '▦'
-                        : item === 'Online Resources & Mapping'
-                          ? '⌁'
-                          : item === 'Circulation & Fines'
-                            ? '₹'
-                            : item === 'Department Requests'
-                              ? '✎'
-                              : '⚙'}
-                  </span>
-                  {item}
-                </button>
-              ))}
-            </nav>
-          </>
-        )}
-
-        {context.capabilities.isFacultyPublisher && !context.capabilities.isLibrarian && activeFacultyDept && (
-          <>
-            <div className="nav-label">Faculty Notes</div>
-            <nav className="nav-list">
-              <button
-                className={`nav-item ${section === 'Faculty Subject Notes' ? 'active' : ''}`}
-                onClick={() => changeSection('Faculty Subject Notes')}
-              >
-                <span className="nav-icon" aria-hidden="true">⌁</span>
-                Subject Notes &amp; Material
-              </button>
-            </nav>
-          </>
-        )}
-
-        <div className="nav-label">Governance</div>
-        <nav className="nav-list">
-          <button
-            className={`nav-item ${section === 'Department Librarians' ? 'active' : ''}`}
-            onClick={() => changeSection('Department Librarians')}
-          >
-            <span className="nav-icon" aria-hidden="true">♙</span>
-            Department Librarians
-          </button>
-          {canSwitchAdmin && onSwitchToAdmin && (
-            <button className="nav-item" onClick={onSwitchToAdmin}>
-              <span className="nav-icon" aria-hidden="true">↗</span>
-              Admin Portal
-            </button>
-          )}
-        </nav>
-
-        <div className="sidebar-bottom">
-          <div className="campus-chip">
-            <div className="campus-avatar">₹5</div>
-            <div>
-              <div className="campus-title">Overdue fine: ₹{context.policy.fineRatePerDay}/day</div>
-              <div className="campus-caption">Default {context.policy.defaultLoanDays}d · Cross-dept enabled</div>
-            </div>
-          </div>
-        </div>
-      </aside>
-
-      <main className="main">
-        <header className="topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileOpen(true)}>
-              ☰
-            </button>
-            <div className="crumb">
-              Library <span style={{ color: '#c2cad4', padding: '0 7px' }}>/</span>
-              <strong>{section}</strong>
-            </div>
-          </div>
-          <div className="top-actions">
-            <label className="searchbox">
-              <span>⌕</span>
-              <input
-                aria-label="Search current library view"
-                placeholder="Search title, code, ID…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </label>
-            <span className="top-divider" />
-            <div className="user-menu">
-              <div className="user-avatar">{initials(user.displayName)}</div>
-              <div className="user-copy">
-                <div className="user-name">{user.displayName}</div>
-                <div className="user-role">{topRole}</div>
-              </div>
-              <button className="table-action" aria-label="Sign out" title="Sign out" onClick={() => void handleLogout()}>
-                ⌄
-              </button>
-            </div>
-          </div>
-        </header>
-
-        <div className="content">
-          {section === 'Catalog' && (
-            <CatalogView
-              csrf={csrf}
-              context={context}
-              query={query}
-              refresh={dataRefresh}
-              onRequested={afterChange}
-            />
-          )}
-          {section === 'Online Resources' && (
-            <OnlineResourcesBrowseView
-              csrf={csrf}
-              context={context}
-              query={query}
-              refresh={dataRefresh}
-            />
-          )}
-          {section === 'My Issued Books' && <MyIssuesView csrf={csrf} refresh={dataRefresh} />}
-          {section === 'My Requests' && <MyRequestsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
-          {section === 'Alerts' && <MyAlertsView csrf={csrf} refresh={dataRefresh} onUnreadChange={setUnreadAlerts} />}
-          {section === 'No-Dues Clearance' && <MyClearanceView csrf={csrf} refresh={dataRefresh} />}
-          {section === 'Department Overview' && activeDept && (
-            <LibrarianOverviewView
-              csrf={csrf}
-              departmentId={activeDept._id}
-              departmentName={activeDept.name}
-              refresh={dataRefresh}
-              onNavigate={(nextTab) => changeSection(nextTab)}
-            />
-          )}
-          {section === 'Manage Books' && activeDept && (
-            <ManageBooksView
-              csrf={csrf}
-              departmentId={activeDept._id}
-              departmentName={activeDept.name}
-              query={query}
-              refresh={dataRefresh}
-              onChanged={afterChange}
-            />
-          )}
-          {section === 'Online Resources & Mapping' && activeDept && (
-            <ManageOnlineResourcesView
-              csrf={csrf}
-              context={context}
-              departmentId={activeDept._id}
-              departmentName={activeDept.name}
-              query={query}
-              refresh={dataRefresh}
-              onChanged={afterChange}
-            />
-          )}
-          {section === 'Circulation & Fines' && activeDept && (
-            <CirculationDeskView
-              csrf={csrf}
-              departmentId={activeDept._id}
-              departmentName={activeDept.name}
-              query={query}
-              refresh={dataRefresh}
-              onChanged={afterChange}
-            />
-          )}
-          {section === 'Department Requests' && activeDept && (
-            <DepartmentRequestsView
-              csrf={csrf}
-              departmentId={activeDept._id}
-              departmentName={activeDept.name}
-              refresh={dataRefresh}
-              onChanged={afterChange}
-            />
-          )}
-          {section === 'Policy & Clearance' && activeDept && (
-            <LibrarianPolicyClearanceView
-              csrf={csrf}
-              departmentId={activeDept._id}
-              departmentName={activeDept.name}
-              refresh={dataRefresh}
-              onChanged={afterChange}
-            />
-          )}
-          {section === 'Faculty Subject Notes' && activeFacultyDept && (
-            <ManageOnlineResourcesView
-              csrf={csrf}
-              context={context}
-              departmentId={activeFacultyDept._id}
-              departmentName={activeFacultyDept.name}
-              query={query}
-              refresh={dataRefresh}
-              onChanged={afterChange}
-              mode="faculty"
-            />
-          )}
-          {section === 'Department Librarians' && (
-            <DepartmentLibrariansView
-              csrf={csrf}
-              context={context}
-              onReloadContext={() => loadContext(csrf)}
-              onChanged={afterChange}
-            />
-          )}
-        </div>
-      </main>
-      {toast && (
-        <div className="toast" role="status">
-          {toast}
-        </div>
+  return (
+    <PortalShell
+      portalLabel="Library Portal"
+      brandMark="L"
+      breadcrumbRoot="Library"
+      breadcrumbCurrent={section}
+      navGroups={navGroups}
+      activeNavId={section}
+      onSelectNav={(id) => changeSection(id as LibrarySection)}
+      sidebarExtra={deptSelectorExtra}
+      footerTitle={`Overdue fine: ₹${context.policy.fineRatePerDay}/day`}
+      footerCaption={`Default ${context.policy.defaultLoanDays}d · Cross-dept enabled`}
+      searchQuery={query}
+      onSearchChange={setQuery}
+      searchPlaceholder="Search title, code, ID…"
+      portalSwitcher={resolvedSwitcher}
+      onNotificationsClick={() => changeSection('Alerts')}
+      hasUnreadNotifications={unreadAlerts > 0}
+      userName={user.displayName}
+      userRole={topRole}
+      onSignOut={() => void handleLogout()}
+      toast={toast}
+    >
+      {section === 'Catalog' && (
+        <CatalogView
+          csrf={csrf}
+          context={context}
+          query={query}
+          refresh={dataRefresh}
+          onRequested={afterChange}
+        />
       )}
-    </div>
+      {section === 'Online Resources' && (
+        <OnlineResourcesBrowseView
+          csrf={csrf}
+          context={context}
+          query={query}
+          refresh={dataRefresh}
+        />
+      )}
+      {section === 'My Issued Books' && <MyIssuesView csrf={csrf} refresh={dataRefresh} />}
+      {section === 'My Requests' && <MyRequestsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
+      {section === 'Alerts' && <MyAlertsView csrf={csrf} refresh={dataRefresh} onUnreadChange={setUnreadAlerts} />}
+      {section === 'No-Dues Clearance' && <MyClearanceView csrf={csrf} refresh={dataRefresh} />}
+      {section === 'Department Overview' && activeDept && (
+        <LibrarianOverviewView
+          csrf={csrf}
+          departmentId={activeDept._id}
+          departmentName={activeDept.name}
+          refresh={dataRefresh}
+          onNavigate={(nextTab) => changeSection(nextTab)}
+        />
+      )}
+      {section === 'Manage Books' && activeDept && (
+        <ManageBooksView
+          csrf={csrf}
+          departmentId={activeDept._id}
+          departmentName={activeDept.name}
+          query={query}
+          refresh={dataRefresh}
+          onChanged={afterChange}
+        />
+      )}
+      {section === 'Online Resources & Mapping' && activeDept && (
+        <ManageOnlineResourcesView
+          csrf={csrf}
+          context={context}
+          departmentId={activeDept._id}
+          departmentName={activeDept.name}
+          query={query}
+          refresh={dataRefresh}
+          onChanged={afterChange}
+        />
+      )}
+      {section === 'Circulation & Fines' && activeDept && (
+        <CirculationDeskView
+          csrf={csrf}
+          departmentId={activeDept._id}
+          departmentName={activeDept.name}
+          query={query}
+          refresh={dataRefresh}
+          onChanged={afterChange}
+        />
+      )}
+      {section === 'Department Requests' && activeDept && (
+        <DepartmentRequestsView
+          csrf={csrf}
+          departmentId={activeDept._id}
+          departmentName={activeDept.name}
+          refresh={dataRefresh}
+          onChanged={afterChange}
+        />
+      )}
+      {section === 'Policy & Clearance' && activeDept && (
+        <LibrarianPolicyClearanceView
+          csrf={csrf}
+          departmentId={activeDept._id}
+          departmentName={activeDept.name}
+          refresh={dataRefresh}
+          onChanged={afterChange}
+        />
+      )}
+      {section === 'Faculty Subject Notes' && activeFacultyDept && (
+        <ManageOnlineResourcesView
+          csrf={csrf}
+          context={context}
+          departmentId={activeFacultyDept._id}
+          departmentName={activeFacultyDept.name}
+          query={query}
+          refresh={dataRefresh}
+          onChanged={afterChange}
+          mode="faculty"
+        />
+      )}
+      {section === 'Department Librarians' && (
+        <DepartmentLibrariansView
+          csrf={csrf}
+          context={context}
+          onReloadContext={() => loadContext(csrf)}
+          onChanged={afterChange}
+        />
+      )}
+    </PortalShell>
   );
 }
 
@@ -632,58 +514,55 @@ function LibraryPasswordChange({
   }
 
   return (
-    <div className="login-wrap">
-      <div className="login-card">
-        <LibraryBrand />
-        <h1>Set a new password</h1>
-        <p>Your temporary password must be replaced before using the Library Portal.</p>
-        <form className="login-form" onSubmit={submit}>
-          <LibraryField label="Temporary password">
-            <input
-              className="input"
-              type="password"
-              autoComplete="current-password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              required
-            />
-          </LibraryField>
-          <LibraryField label="New password">
-            <input
-              className="input"
-              type="password"
-              autoComplete="new-password"
-              minLength={12}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              required
-            />
-            <span className="helper">Use at least 12 characters with upper-case, lower-case, and a number.</span>
-          </LibraryField>
-          <LibraryField label="Confirm new password">
-            <input
-              className="input"
-              type="password"
-              autoComplete="new-password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              required
-            />
-          </LibraryField>
-          {error && (
-            <div className="login-error" role="alert">
-              {error}
-            </div>
-          )}
-          <button className="btn btn-primary" disabled={saving}>
-            {saving ? 'Updating…' : 'Update password'}
-          </button>
-          <button type="button" className="btn" onClick={onSignOut}>
-            Sign out
-          </button>
-        </form>
-      </div>
-    </div>
+    <SwissAuthCard portalLabel="Library Portal" mark="L">
+      <h1>Set a new password</h1>
+      <p>Your temporary password must be replaced before using the Library Portal.</p>
+      <form className="login-form" onSubmit={submit}>
+        <LibraryField label="Temporary password">
+          <input
+            className="input"
+            type="password"
+            autoComplete="current-password"
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            required
+          />
+        </LibraryField>
+        <LibraryField label="New password">
+          <input
+            className="input"
+            type="password"
+            autoComplete="new-password"
+            minLength={12}
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            required
+          />
+          <span className="helper">Use at least 12 characters with upper-case, lower-case, and a number.</span>
+        </LibraryField>
+        <LibraryField label="Confirm new password">
+          <input
+            className="input"
+            type="password"
+            autoComplete="new-password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            required
+          />
+        </LibraryField>
+        {error && (
+          <div className="login-error" role="alert">
+            {error}
+          </div>
+        )}
+        <button className="btn btn-primary" disabled={saving}>
+          {saving ? 'Updating…' : 'Update password'}
+        </button>
+        <button type="button" className="btn" onClick={onSignOut}>
+          Sign out
+        </button>
+      </form>
+    </SwissAuthCard>
   );
 }
 
@@ -979,40 +858,30 @@ function MyIssuesView({ csrf, refresh }: { csrf: string; refresh: number }) {
         <div className="panel empty-state">Loading your borrowing history…</div>
       ) : (
         <>
-          <div className="metric-grid">
-            <article className="metric-card">
-              <div className="metric-top">
-                <span className="metric-label">Active issued books</span>
-                <span className="metric-icon" style={{ background: '#e8f8f1' }}>⇄</span>
-              </div>
-              <div className="metric-number">{data.summary.activeCount} / {data.summary.maxActiveIssues}</div>
-              <div className="metric-foot">Maximum active borrow limit</div>
-            </article>
-            <article className="metric-card">
-              <div className="metric-top">
-                <span className="metric-label">Overdue books</span>
-                <span className="metric-icon" style={{ background: '#fff4e8' }}>◷</span>
-              </div>
-              <div className="metric-number">{data.summary.overdueCount}</div>
-              <div className="metric-foot">Return immediately to stop daily ₹5 fine</div>
-            </article>
-            <article className="metric-card">
-              <div className="metric-top">
-                <span className="metric-label">Pending overdue fine</span>
-                <span className="metric-icon" style={{ background: '#eff2ff' }}>₹</span>
-              </div>
-              <div className="metric-number">₹{data.summary.pendingFineTotal}</div>
-              <div className="metric-foot">Settle at the issuing department desk</div>
-            </article>
-            <article className="metric-card">
-              <div className="metric-top">
-                <span className="metric-label">Total records</span>
-                <span className="metric-icon" style={{ background: '#e8f4ff' }}>▤</span>
-              </div>
-              <div className="metric-number">{data.items.length}</div>
-              <div className="metric-foot">Active + returned history</div>
-            </article>
-          </div>
+          <StatStrip
+            items={[
+              {
+                label: 'Active issued books',
+                value: `${data.summary.activeCount} / ${data.summary.maxActiveIssues}`,
+                note: 'Maximum active borrow limit',
+              },
+              {
+                label: 'Overdue books',
+                value: data.summary.overdueCount,
+                note: 'Return immediately to stop daily ₹5 fine',
+              },
+              {
+                label: 'Pending overdue fine',
+                value: `₹${data.summary.pendingFineTotal}`,
+                note: 'Settle at the issuing department desk',
+              },
+              {
+                label: 'Total records',
+                value: data.items.length,
+                note: 'Active + returned history',
+              },
+            ]}
+          />
 
           <section className="panel table-panel" style={{ marginTop: 16 }}>
             <div className="table-wrap">

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
+import { StatStrip, SwissIcon } from '../../../../shared/components/src';
 import { downloadCsvFile } from './LibraryExtrasViews';
 import {
   libraryRequest,
@@ -161,40 +162,30 @@ export function LibrarianOverviewView({
         <div className="panel empty-state">Loading department library overview…</div>
       ) : (
         <>
-          <div className="metric-grid">
-            <article className="metric-card">
-              <div className="metric-top">
-                <span className="metric-label">Book titles</span>
-                <span className="metric-icon" style={{ background: '#e8f4ff' }}>▤</span>
-              </div>
-              <div className="metric-number">{data.metrics.titles}</div>
-              <div className="metric-foot">{data.metrics.availableCopies} of {data.metrics.totalCopies} copies available</div>
-            </article>
-            <article className="metric-card">
-              <div className="metric-top">
-                <span className="metric-label">Active issues</span>
-                <span className="metric-icon" style={{ background: '#e8f8f1' }}>⇄</span>
-              </div>
-              <div className="metric-number">{data.metrics.activeIssues}</div>
-              <div className="metric-foot">Includes cross-department borrowers</div>
-            </article>
-            <article className="metric-card">
-              <div className="metric-top">
-                <span className="metric-label">Overdue books</span>
-                <span className="metric-icon" style={{ background: '#fff4e8' }}>◷</span>
-              </div>
-              <div className="metric-number">{data.metrics.overdueIssues}</div>
-              <div className="metric-foot">Fine rate: ₹5 / day past due date</div>
-            </article>
-            <article className="metric-card">
-              <div className="metric-top">
-                <span className="metric-label">Pending fines & requests</span>
-                <span className="metric-icon" style={{ background: '#eff2ff' }}>₹</span>
-              </div>
-              <div className="metric-number">₹{data.metrics.accruedPendingFines}</div>
-              <div className="metric-foot">{data.metrics.pendingRequests} pending borrow requests</div>
-            </article>
-          </div>
+          <StatStrip
+            items={[
+              {
+                label: 'Book titles',
+                value: data.metrics.titles,
+                note: `${data.metrics.availableCopies} of ${data.metrics.totalCopies} copies available`,
+              },
+              {
+                label: 'Active issues',
+                value: data.metrics.activeIssues,
+                note: 'Includes cross-department borrowers',
+              },
+              {
+                label: 'Overdue books',
+                value: data.metrics.overdueIssues,
+                note: 'Fine rate: ₹5 / day past due date',
+              },
+              {
+                label: 'Pending fines & requests',
+                value: `₹${data.metrics.accruedPendingFines}`,
+                note: `${data.metrics.pendingRequests} pending borrow requests`,
+              },
+            ]}
+          />
 
           <section className="panel table-panel" style={{ marginTop: 16 }}>
             <div className="panel-heading">
@@ -949,10 +940,12 @@ export function CirculationDeskView({
         actions={
           <>
             <button className="btn" onClick={() => void exportDefaulters()}>
-              ↧ &nbsp;Defaulters CSV
+              <SwissIcon name="download" size={14} />
+              Defaulters CSV
             </button>
             <button className="btn btn-primary" onClick={() => void openIssueModal()}>
-              ＋ &nbsp;Issue book
+              <SwissIcon name="plus" size={14} />
+              Issue book
             </button>
           </>
         }

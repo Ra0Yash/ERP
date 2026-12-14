@@ -51,6 +51,7 @@ export function PortalShell({
   onSelectNav,
   footerTitle = 'Academic Workspace',
   footerCaption,
+  sidebarExtra,
   searchQuery,
   onSearchChange,
   searchPlaceholder = 'Search this page',
@@ -72,6 +73,7 @@ export function PortalShell({
   onSelectNav: (id: string) => void;
   footerTitle?: string;
   footerCaption: string;
+  sidebarExtra?: ReactNode;
   searchQuery?: string;
   onSearchChange?: (nextQuery: string) => void;
   searchPlaceholder?: string;
@@ -134,6 +136,7 @@ export function PortalShell({
             ) : null,
           )}
         </div>
+        {sidebarExtra}
         <div className="sidebar-bottom">
           <div className="campus-chip">
             <div className="campus-title">{footerTitle}</div>
