@@ -8,7 +8,20 @@ import { AdminSetting } from '../../database/models/AdminSetting.js';
 import { AuditLog } from '../../database/models/AuditLog.js';
 import { Department } from '../../database/models/Department.js';
 import { USER_ROLES, User, type UserRole } from '../../database/models/User.js';
-import { adminRequestHasValidCsrf, canManageTarget as canManageAssignments, studentIdAllowedForRole } from './securityPolicy.js';
+import { AttendanceRecord } from '../../../dev-student/database/models/AttendanceRecord.js';
+import { CourseOffering } from '../../../dev-student/database/models/CourseOffering.js';
+import { GatepassRequest } from '../../../dev-student/database/models/GatepassRequest.js';
+import { StudentAnnouncement } from '../../../dev-student/database/models/StudentAnnouncement.js';
+import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.js';
+import { GuardianStudentLink } from '../../../shivank-parent/database/models/GuardianStudentLink.js';
+import { ParentNotification } from '../../../shivank-parent/database/models/ParentNotification.js';
+import {
+  adminRequestHasValidCsrf,
+  canAccessStudentScope,
+  canManageTarget as canManageAssignments,
+  canPublishAnnouncementScope,
+  studentIdAllowedForRole,
+} from './securityPolicy.js';
 
 export const adminRouter = Router();
 const adminRoles = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD'];
@@ -33,6 +46,20 @@ const departmentSchema = z.object({ code: z.string().trim().toUpperCase().regex(
 const departmentPatchSchema = z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{2,12}$/).optional(), name: z.string().trim().min(2).max(100).optional(), description: z.string().trim().max(400).optional(), status: z.enum(['active', 'inactive']).optional() }).refine((body) => Object.keys(body).length > 0);
 const roleRuleSchema = z.object({ actorRole: z.enum(USER_ROLES), assignableRoles: z.array(z.enum(USER_ROLES)).max(USER_ROLES.length) });
 const delegationSchema = z.object({ delegationRules: z.array(roleRuleSchema) });
+const gatepassDecisionSchema = z.object({
+  status: z.enum(['approved', 'rejected']),
+  remarks: z.string().trim().max(300).optional().default(''),
+}).strict();
+const adminNoticePublishSchema = z.object({
+  targetChannel: z.enum(['students', 'parents', 'both']).default('both'),
+  audienceScope: z.enum(['all', 'department', 'class']).default('all'),
+  departmentId: idSchema.optional(),
+  classId: z.string().trim().toUpperCase().max(80).optional(),
+  category: z.enum(['academic', 'exam', 'campus', 'general']).default('general'),
+  tone: z.enum(['info', 'warning']).default('info'),
+  title: z.string().trim().min(4).max(160),
+  message: z.string().trim().min(8).max(800),
+}).strict();
 
 adminRouter.use(requireAuthenticated);
 adminRouter.use((req, res, next) => {
@@ -168,6 +195,318 @@ adminRouter.patch('/departments/:id', requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL
   } catch (error) { next(error); }
 });
 
+/**
+ * Purpose: Build a MongoDB filter restricting StudentProfile queries to the acting admin or mentor's authorized scope.
+ * Inputs: Authenticated Actor.
+ * Outputs: Mongoose filter object for StudentProfile.
+ * Side Effects: None.
+ */
+function scopedStudentFilter(actor: Actor): Record<string, unknown> {
+  if (inRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL')) return { deletedAt: null };
+  const scopes = departmentScopes(actor).map((id) => new mongoose.Types.ObjectId(id));
+  const classes = actor.assignments
+    .filter((entry) => entry.role === 'CLASS_MENTOR' && entry.classId)
+    .map((entry) => entry.classId!.trim().toUpperCase());
+
+  const clauses: Array<Record<string, unknown>> = [];
+  if (scopes.length) clauses.push({ departmentId: { $in: scopes } });
+  if (classes.length) clauses.push({ classId: { $in: classes } });
+  return clauses.length ? { deletedAt: null, $or: clauses } : { _id: null };
+}
+
+adminRouter.get('/gatepasses', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const statusParam = typeof req.query.status === 'string' ? req.query.status.trim() : 'all';
+    const students = await StudentProfile.find(scopedStudentFilter(actor))
+      .select('studentId rollNumber fullName classId departmentCode')
+      .lean();
+    const studentMap = new Map(students.map((s) => [s.studentId, s]));
+    const studentIds = students.map((s) => s.studentId);
+    if (!studentIds.length) {
+      res.json({ data: { items: [] } });
+      return;
+    }
+
+    const query: Record<string, unknown> = { studentId: { $in: studentIds }, deletedAt: null };
+    if (['pending', 'approved', 'rejected'].includes(statusParam)) query.status = statusParam;
+
+    const passes = await GatepassRequest.find(query).sort({ createdAt: -1 }).limit(80).lean();
+    res.json({
+      data: {
+        items: passes.map((item) => {
+          const student = studentMap.get(item.studentId);
+          return {
+            id: String(item._id),
+            studentId: item.studentId,
+            studentName: student?.fullName ?? item.studentId,
+            studentRollNumber: student?.rollNumber ?? '',
+            studentClassId: student?.classId ?? '',
+            studentDepartmentCode: student?.departmentCode ?? '',
+            passType: item.passType,
+            destination: item.destination,
+            reason: item.reason,
+            outDate: item.outDate,
+            returnDate: item.returnDate,
+            status: item.status,
+            remarks: item.remarks ?? '',
+            createdAt: item.createdAt,
+          };
+        }),
+      },
+    });
+  } catch (error) { next(error); }
+});
+
+adminRouter.patch('/gatepasses/:id/decision', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
+  try {
+    if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Invalid gate-pass ID.' }); return; }
+    const actor = actorFrom(res);
+    const input = gatepassDecisionSchema.parse(req.body);
+    const pass = await GatepassRequest.findOne({ _id: req.params.id, deletedAt: null });
+    if (!pass) { res.status(404).json({ error: 'Gate-pass request not found.' }); return; }
+
+    const student = await StudentProfile.findOne({ studentId: pass.studentId, deletedAt: null }).lean();
+    if (!student || !canAccessStudentScope(actor, String(student.departmentId), student.classId)) {
+      res.status(403).json({ error: 'You do not have scope to decide this gate-pass request.' });
+      return;
+    }
+
+    const prevStatus = pass.status;
+    const prevRemarks = pass.remarks;
+    pass.status = input.status;
+    pass.remarks = input.remarks;
+    await pass.save();
+
+    try {
+      await audit(
+        actor,
+        input.status === 'approved' ? 'GATEPASS_APPROVED' : 'GATEPASS_REJECTED',
+        `${input.status === 'approved' ? 'Approved' : 'Rejected'} ${pass.passType} gate pass for ${pass.studentId}.`,
+        String(pass._id),
+        pass.studentId,
+        { passType: pass.passType, status: input.status },
+      );
+    } catch (error) {
+      pass.status = prevStatus;
+      pass.remarks = prevRemarks;
+      await pass.save();
+      throw error;
+    }
+
+    res.json({ data: { id: String(pass._id), status: pass.status, remarks: pass.remarks } });
+  } catch (error) { next(error); }
+});
+
+adminRouter.get('/notifications', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const collegeWide = inRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL');
+    const scopes = departmentScopes(actor).map((id) => new mongoose.Types.ObjectId(id));
+    const classes = actor.assignments
+      .filter((entry) => entry.role === 'CLASS_MENTOR' && entry.classId)
+      .map((entry) => entry.classId!.trim().toUpperCase());
+
+    const announcementOr: Array<Record<string, unknown>> = [{ audienceScope: 'all' }];
+    if (scopes.length) announcementOr.push({ audienceScope: 'department', departmentId: { $in: scopes } });
+    if (classes.length) announcementOr.push({ audienceScope: 'class', classId: { $in: classes } });
+
+    const [announcements, parentNotices] = await Promise.all([
+      StudentAnnouncement.find(collegeWide ? { deletedAt: null } : { deletedAt: null, $or: announcementOr })
+        .sort({ publishedAt: -1 })
+        .limit(40)
+        .lean(),
+      ParentNotification.find(collegeWide ? { deletedAt: null } : { deletedAt: null, parentProfileId: null, studentId: null })
+        .sort({ publishedAt: -1 })
+        .limit(20)
+        .lean(),
+    ]);
+
+    res.json({
+      data: {
+        announcements: announcements.map((a) => ({
+          id: String(a._id),
+          title: a.title,
+          message: a.message,
+          category: a.category,
+          tone: a.tone,
+          audienceScope: a.audienceScope,
+          classId: a.classId ?? null,
+          publishedAt: a.publishedAt,
+        })),
+        parentNotices: parentNotices.map((p) => ({
+          id: String(p._id),
+          title: p.title,
+          message: p.message,
+          category: p.category,
+          tone: p.tone,
+          studentId: p.studentId ?? null,
+          publishedAt: p.publishedAt,
+        })),
+      },
+    });
+  } catch (error) { next(error); }
+});
+
+adminRouter.post('/notifications', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const input = adminNoticePublishSchema.parse(req.body);
+    if (!canPublishAnnouncementScope(actor, input.audienceScope, input.departmentId, input.classId)) {
+      res.status(403).json({ error: 'You do not have permission to publish announcements for this audience scope.' });
+      return;
+    }
+
+    if (input.audienceScope === 'department' && !input.departmentId) {
+      res.status(400).json({ error: 'Select a department for department-scoped notices.' });
+      return;
+    }
+    if (input.audienceScope === 'class' && !input.classId) {
+      res.status(400).json({ error: 'Enter a class ID for class-scoped notices.' });
+      return;
+    }
+
+    let createdAnnouncementId: string | null = null;
+    let createdParentNoticeId: string | null = null;
+
+    if (input.targetChannel === 'students' || input.targetChannel === 'both') {
+      const announcement = await StudentAnnouncement.create({
+        title: input.title,
+        message: input.message,
+        category: input.category,
+        tone: input.tone,
+        audienceScope: input.audienceScope,
+        departmentId: input.departmentId ? new mongoose.Types.ObjectId(input.departmentId) : null,
+        classId: input.classId ?? null,
+        publishedAt: new Date(),
+      });
+      createdAnnouncementId = String(announcement._id);
+    }
+
+    if (input.targetChannel === 'parents' || input.targetChannel === 'both') {
+      if (input.audienceScope === 'all') {
+        const notice = await ParentNotification.create({
+          studentId: null,
+          parentProfileId: null,
+          category: input.category === 'campus' ? 'general' : input.category,
+          tone: input.tone,
+          title: input.title,
+          message: input.message,
+          publishedAt: new Date(),
+        });
+        createdParentNoticeId = String(notice._id);
+      } else {
+        const studentFilter = input.audienceScope === 'department'
+          ? { departmentId: new mongoose.Types.ObjectId(input.departmentId!), deletedAt: null }
+          : { classId: input.classId!, deletedAt: null };
+        const students = await StudentProfile.find(studentFilter).select('studentId').lean();
+        if (students.length > 0) {
+          const inserted = await ParentNotification.insertMany(
+            students.map((s) => ({
+              studentId: s.studentId,
+              parentProfileId: null,
+              category: input.category === 'campus' ? 'general' : input.category,
+              tone: input.tone,
+              title: input.title,
+              message: input.message,
+              publishedAt: new Date(),
+            })),
+          );
+          createdParentNoticeId = inserted[0] ? String(inserted[0]._id) : null;
+        }
+      }
+    }
+
+    await audit(
+      actor,
+      'ANNOUNCEMENT_PUBLISHED',
+      `Published ${input.audienceScope} notice "${input.title}" to ${input.targetChannel}.`,
+      createdAnnouncementId ?? createdParentNoticeId ?? undefined,
+      input.audienceScope,
+      { targetChannel: input.targetChannel, category: input.category },
+    );
+
+    res.status(201).json({
+      data: {
+        announcementId: createdAnnouncementId,
+        parentNotificationId: createdParentNoticeId,
+      },
+    });
+  } catch (error) { next(error); }
+});
+
+adminRouter.get('/reports', requireAnyRole(...adminRoles), async (_req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const collegeWide = inRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL');
+    const scopes = departmentScopes(actor).map((id) => new mongoose.Types.ObjectId(id));
+    const deptFilter = collegeWide ? { deletedAt: null } : { _id: { $in: scopes }, deletedAt: null };
+    const studentFilter = scopedStudentFilter(actor);
+
+    const students = await StudentProfile.find(studentFilter).select('studentId').lean();
+    const studentIds = students.map((s) => s.studentId);
+
+    const [
+      activeDepartments,
+      activeAccounts,
+      parentAccounts,
+      courseOfferings,
+      attendanceRecords,
+      pendingGatepasses,
+      approvedGatepasses,
+      verifiedGuardianLinks,
+      pendingGuardianLinks,
+      auditEventsLast30d,
+    ] = await Promise.all([
+      Department.countDocuments({ ...deptFilter, status: 'active' }),
+      User.countDocuments({ ...visibleUserQuery(actor), status: 'active', deletedAt: null }),
+      collegeWide ? User.countDocuments({ 'assignments.role': 'PARENT', status: 'active', deletedAt: null }) : Promise.resolve(null),
+      CourseOffering.countDocuments(collegeWide ? { deletedAt: null } : { departmentId: { $in: scopes }, deletedAt: null }),
+      studentIds.length
+        ? AttendanceRecord.find({ studentId: { $in: studentIds }, deletedAt: null }).select('attendedClasses totalClasses').lean()
+        : Promise.resolve([]),
+      studentIds.length ? GatepassRequest.countDocuments({ studentId: { $in: studentIds }, status: 'pending', deletedAt: null }) : Promise.resolve(0),
+      studentIds.length ? GatepassRequest.countDocuments({ studentId: { $in: studentIds }, status: 'approved', deletedAt: null }) : Promise.resolve(0),
+      studentIds.length ? GuardianStudentLink.countDocuments({ studentId: { $in: studentIds }, verificationStatus: 'verified', deletedAt: null }) : Promise.resolve(0),
+      studentIds.length ? GuardianStudentLink.countDocuments({ studentId: { $in: studentIds }, verificationStatus: 'pending', deletedAt: null }) : Promise.resolve(0),
+      AuditLog.countDocuments({
+        ...(collegeWide ? {} : { actorId: actor.id }),
+        createdAt: { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
+      }),
+    ]);
+
+    const totalClasses = attendanceRecords.reduce((sum, r) => sum + r.totalClasses, 0);
+    const attendedClasses = attendanceRecords.reduce((sum, r) => sum + r.attendedClasses, 0);
+    const attendanceRatePercent = totalClasses > 0 ? Math.round((attendedClasses / totalClasses) * 1000) / 10 : null;
+
+    res.json({
+      data: {
+        scope: collegeWide ? 'college_wide' : 'department_scoped',
+        metrics: {
+          activeDepartments,
+          activeAccounts,
+          enrolledStudentProfiles: studentIds.length,
+          activeParentAccounts: parentAccounts,
+          courseOfferings,
+          attendanceRatePercent,
+          pendingGatepasses,
+          approvedGatepasses,
+          verifiedGuardianLinks,
+          pendingGuardianLinks,
+          auditEventsLast30d,
+        },
+        moduleConnections: [
+          { module: 'Admin & Identity (shivank-admin)', status: 'connected', note: 'Accounts, departments, HODs, delegation, and audit logs live.' },
+          { module: 'Parent Portal (shivank-parent)', status: 'connected', note: 'Verified guardian-student links and parent notifications live.' },
+          { module: 'Student Operations (dev-student)', status: 'connected', note: 'Scoped StudentProfile, CourseOffering, AttendanceRecord, and GatepassRequest summaries connected.' },
+          { module: 'Finance Portal (yash-finance)', status: 'unavailable', note: 'College-wide fee collection and reconciliation APIs pending Finance module integration.' },
+          { module: 'Examination Portal (nishta-exam)', status: 'unavailable', note: 'College-wide exam schedules and result analytics pending Examination module integration.' },
+        ],
+      },
+    });
+  } catch (error) { next(error); }
+});
+
 adminRouter.patch('/departments/:id/hod', requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN'), async (req, res, next) => {
   try {
     if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Invalid department ID.' }); return; }
@@ -214,7 +553,7 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
     if (!studentIdAllowedForRole(input.role, input.studentId)) { res.status(400).json({ error: 'Student ID may only be set on a student account.' }); return; }
     if (input.role === 'STUDENT' && (!input.studentId || !input.classId)) { res.status(400).json({ error: 'Student ID and assigned class are required. The Student Portal remains the owner of the student profile.' }); return; }
     if (input.role === 'CLASS_MENTOR' && !input.classId) { res.status(400).json({ error: 'An assigned class is required for a Class Mentor account.' }); return; }
-    if (input.role === 'PARENT') { res.status(503).json({ error: 'Parent account creation is waiting for verified guardian-student link integration.' }); return; }
+    if (input.role === 'PARENT') { res.status(400).json({ error: 'Parent accounts must be provisioned with a verified guardian-student link via the Guardian Links desk (/parent).' }); return; }
     if (input.role === 'IT_CELL_ADMIN') { res.status(403).json({ error: 'IT Cell administrator role assignment must use a separately approved system provisioning process.' }); return; }
     if (!await mayAssign(actor, input.role, input.departmentId, input.classId)) { res.status(403).json({ error: 'You cannot assign this role or scope.' }); return; }
     if (input.departmentId && !await Department.exists({ _id: input.departmentId, status: 'active', deletedAt: null })) { res.status(400).json({ error: 'Select an active department.' }); return; }
@@ -291,6 +630,318 @@ adminRouter.get('/departments/:id', requireAnyRole(...adminRoles, 'FACULTY'), as
     const record = await Department.findOne({ ...scopedDepartments(actorFrom(res)), _id: req.params.id }).lean();
     if (!record) { res.status(404).json({ error: 'Department not found.' }); return; }
     res.json({ data: record });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Build a MongoDB filter restricting StudentProfile queries to the acting admin or mentor's authorized scope.
+ * Inputs: Authenticated Actor.
+ * Outputs: Mongoose filter object for StudentProfile.
+ * Side Effects: None.
+ */
+function scopedStudentFilter(actor: Actor): Record<string, unknown> {
+  if (inRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL')) return { deletedAt: null };
+  const scopes = departmentScopes(actor).map((id) => new mongoose.Types.ObjectId(id));
+  const classes = actor.assignments
+    .filter((entry) => entry.role === 'CLASS_MENTOR' && entry.classId)
+    .map((entry) => entry.classId!.trim().toUpperCase());
+
+  const clauses: Array<Record<string, unknown>> = [];
+  if (scopes.length) clauses.push({ departmentId: { $in: scopes } });
+  if (classes.length) clauses.push({ classId: { $in: classes } });
+  return clauses.length ? { deletedAt: null, $or: clauses } : { _id: null };
+}
+
+adminRouter.get('/gatepasses', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const statusParam = typeof req.query.status === 'string' ? req.query.status.trim() : 'all';
+    const students = await StudentProfile.find(scopedStudentFilter(actor))
+      .select('studentId rollNumber fullName classId departmentCode')
+      .lean();
+    const studentMap = new Map(students.map((s) => [s.studentId, s]));
+    const studentIds = students.map((s) => s.studentId);
+    if (!studentIds.length) {
+      res.json({ data: { items: [] } });
+      return;
+    }
+
+    const query: Record<string, unknown> = { studentId: { $in: studentIds }, deletedAt: null };
+    if (['pending', 'approved', 'rejected'].includes(statusParam)) query.status = statusParam;
+
+    const passes = await GatepassRequest.find(query).sort({ createdAt: -1 }).limit(80).lean();
+    res.json({
+      data: {
+        items: passes.map((item) => {
+          const student = studentMap.get(item.studentId);
+          return {
+            id: String(item._id),
+            studentId: item.studentId,
+            studentName: student?.fullName ?? item.studentId,
+            studentRollNumber: student?.rollNumber ?? '',
+            studentClassId: student?.classId ?? '',
+            studentDepartmentCode: student?.departmentCode ?? '',
+            passType: item.passType,
+            destination: item.destination,
+            reason: item.reason,
+            outDate: item.outDate,
+            returnDate: item.returnDate,
+            status: item.status,
+            remarks: item.remarks ?? '',
+            createdAt: item.createdAt,
+          };
+        }),
+      },
+    });
+  } catch (error) { next(error); }
+});
+
+adminRouter.patch('/gatepasses/:id/decision', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
+  try {
+    if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Invalid gate-pass ID.' }); return; }
+    const actor = actorFrom(res);
+    const input = gatepassDecisionSchema.parse(req.body);
+    const pass = await GatepassRequest.findOne({ _id: req.params.id, deletedAt: null });
+    if (!pass) { res.status(404).json({ error: 'Gate-pass request not found.' }); return; }
+
+    const student = await StudentProfile.findOne({ studentId: pass.studentId, deletedAt: null }).lean();
+    if (!student || !canAccessStudentScope(actor, String(student.departmentId), student.classId)) {
+      res.status(403).json({ error: 'You do not have scope to decide this gate-pass request.' });
+      return;
+    }
+
+    const prevStatus = pass.status;
+    const prevRemarks = pass.remarks;
+    pass.status = input.status;
+    pass.remarks = input.remarks;
+    await pass.save();
+
+    try {
+      await audit(
+        actor,
+        input.status === 'approved' ? 'GATEPASS_APPROVED' : 'GATEPASS_REJECTED',
+        `${input.status === 'approved' ? 'Approved' : 'Rejected'} ${pass.passType} gate pass for ${pass.studentId}.`,
+        String(pass._id),
+        pass.studentId,
+        { passType: pass.passType, status: input.status },
+      );
+    } catch (error) {
+      pass.status = prevStatus;
+      pass.remarks = prevRemarks;
+      await pass.save();
+      throw error;
+    }
+
+    res.json({ data: { id: String(pass._id), status: pass.status, remarks: pass.remarks } });
+  } catch (error) { next(error); }
+});
+
+adminRouter.get('/notifications', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const collegeWide = inRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL');
+    const scopes = departmentScopes(actor).map((id) => new mongoose.Types.ObjectId(id));
+    const classes = actor.assignments
+      .filter((entry) => entry.role === 'CLASS_MENTOR' && entry.classId)
+      .map((entry) => entry.classId!.trim().toUpperCase());
+
+    const announcementOr: Array<Record<string, unknown>> = [{ audienceScope: 'all' }];
+    if (scopes.length) announcementOr.push({ audienceScope: 'department', departmentId: { $in: scopes } });
+    if (classes.length) announcementOr.push({ audienceScope: 'class', classId: { $in: classes } });
+
+    const [announcements, parentNotices] = await Promise.all([
+      StudentAnnouncement.find(collegeWide ? { deletedAt: null } : { deletedAt: null, $or: announcementOr })
+        .sort({ publishedAt: -1 })
+        .limit(40)
+        .lean(),
+      ParentNotification.find(collegeWide ? { deletedAt: null } : { deletedAt: null, parentProfileId: null, studentId: null })
+        .sort({ publishedAt: -1 })
+        .limit(20)
+        .lean(),
+    ]);
+
+    res.json({
+      data: {
+        announcements: announcements.map((a) => ({
+          id: String(a._id),
+          title: a.title,
+          message: a.message,
+          category: a.category,
+          tone: a.tone,
+          audienceScope: a.audienceScope,
+          classId: a.classId ?? null,
+          publishedAt: a.publishedAt,
+        })),
+        parentNotices: parentNotices.map((p) => ({
+          id: String(p._id),
+          title: p.title,
+          message: p.message,
+          category: p.category,
+          tone: p.tone,
+          studentId: p.studentId ?? null,
+          publishedAt: p.publishedAt,
+        })),
+      },
+    });
+  } catch (error) { next(error); }
+});
+
+adminRouter.post('/notifications', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const input = adminNoticePublishSchema.parse(req.body);
+    if (!canPublishAnnouncementScope(actor, input.audienceScope, input.departmentId, input.classId)) {
+      res.status(403).json({ error: 'You do not have permission to publish announcements for this audience scope.' });
+      return;
+    }
+
+    if (input.audienceScope === 'department' && !input.departmentId) {
+      res.status(400).json({ error: 'Select a department for department-scoped notices.' });
+      return;
+    }
+    if (input.audienceScope === 'class' && !input.classId) {
+      res.status(400).json({ error: 'Enter a class ID for class-scoped notices.' });
+      return;
+    }
+
+    let createdAnnouncementId: string | null = null;
+    let createdParentNoticeId: string | null = null;
+
+    if (input.targetChannel === 'students' || input.targetChannel === 'both') {
+      const announcement = await StudentAnnouncement.create({
+        title: input.title,
+        message: input.message,
+        category: input.category,
+        tone: input.tone,
+        audienceScope: input.audienceScope,
+        departmentId: input.departmentId ? new mongoose.Types.ObjectId(input.departmentId) : null,
+        classId: input.classId ?? null,
+        publishedAt: new Date(),
+      });
+      createdAnnouncementId = String(announcement._id);
+    }
+
+    if (input.targetChannel === 'parents' || input.targetChannel === 'both') {
+      if (input.audienceScope === 'all') {
+        const notice = await ParentNotification.create({
+          studentId: null,
+          parentProfileId: null,
+          category: input.category === 'campus' ? 'general' : input.category,
+          tone: input.tone,
+          title: input.title,
+          message: input.message,
+          publishedAt: new Date(),
+        });
+        createdParentNoticeId = String(notice._id);
+      } else {
+        const studentFilter = input.audienceScope === 'department'
+          ? { departmentId: new mongoose.Types.ObjectId(input.departmentId!), deletedAt: null }
+          : { classId: input.classId!, deletedAt: null };
+        const students = await StudentProfile.find(studentFilter).select('studentId').lean();
+        if (students.length > 0) {
+          const inserted = await ParentNotification.insertMany(
+            students.map((s) => ({
+              studentId: s.studentId,
+              parentProfileId: null,
+              category: input.category === 'campus' ? 'general' : input.category,
+              tone: input.tone,
+              title: input.title,
+              message: input.message,
+              publishedAt: new Date(),
+            })),
+          );
+          createdParentNoticeId = inserted[0] ? String(inserted[0]._id) : null;
+        }
+      }
+    }
+
+    await audit(
+      actor,
+      'ANNOUNCEMENT_PUBLISHED',
+      `Published ${input.audienceScope} notice "${input.title}" to ${input.targetChannel}.`,
+      createdAnnouncementId ?? createdParentNoticeId ?? undefined,
+      input.audienceScope,
+      { targetChannel: input.targetChannel, category: input.category },
+    );
+
+    res.status(201).json({
+      data: {
+        announcementId: createdAnnouncementId,
+        parentNotificationId: createdParentNoticeId,
+      },
+    });
+  } catch (error) { next(error); }
+});
+
+adminRouter.get('/reports', requireAnyRole(...adminRoles), async (_req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const collegeWide = inRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL');
+    const scopes = departmentScopes(actor).map((id) => new mongoose.Types.ObjectId(id));
+    const deptFilter = collegeWide ? { deletedAt: null } : { _id: { $in: scopes }, deletedAt: null };
+    const studentFilter = scopedStudentFilter(actor);
+
+    const students = await StudentProfile.find(studentFilter).select('studentId').lean();
+    const studentIds = students.map((s) => s.studentId);
+
+    const [
+      activeDepartments,
+      activeAccounts,
+      parentAccounts,
+      courseOfferings,
+      attendanceRecords,
+      pendingGatepasses,
+      approvedGatepasses,
+      verifiedGuardianLinks,
+      pendingGuardianLinks,
+      auditEventsLast30d,
+    ] = await Promise.all([
+      Department.countDocuments({ ...deptFilter, status: 'active' }),
+      User.countDocuments({ ...visibleUserQuery(actor), status: 'active', deletedAt: null }),
+      collegeWide ? User.countDocuments({ 'assignments.role': 'PARENT', status: 'active', deletedAt: null }) : Promise.resolve(null),
+      CourseOffering.countDocuments(collegeWide ? { deletedAt: null } : { departmentId: { $in: scopes }, deletedAt: null }),
+      studentIds.length
+        ? AttendanceRecord.find({ studentId: { $in: studentIds }, deletedAt: null }).select('attendedClasses totalClasses').lean()
+        : Promise.resolve([]),
+      studentIds.length ? GatepassRequest.countDocuments({ studentId: { $in: studentIds }, status: 'pending', deletedAt: null }) : Promise.resolve(0),
+      studentIds.length ? GatepassRequest.countDocuments({ studentId: { $in: studentIds }, status: 'approved', deletedAt: null }) : Promise.resolve(0),
+      studentIds.length ? GuardianStudentLink.countDocuments({ studentId: { $in: studentIds }, verificationStatus: 'verified', deletedAt: null }) : Promise.resolve(0),
+      studentIds.length ? GuardianStudentLink.countDocuments({ studentId: { $in: studentIds }, verificationStatus: 'pending', deletedAt: null }) : Promise.resolve(0),
+      AuditLog.countDocuments({
+        ...(collegeWide ? {} : { actorId: actor.id }),
+        createdAt: { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
+      }),
+    ]);
+
+    const totalClasses = attendanceRecords.reduce((sum, r) => sum + r.totalClasses, 0);
+    const attendedClasses = attendanceRecords.reduce((sum, r) => sum + r.attendedClasses, 0);
+    const attendanceRatePercent = totalClasses > 0 ? Math.round((attendedClasses / totalClasses) * 1000) / 10 : null;
+
+    res.json({
+      data: {
+        scope: collegeWide ? 'college_wide' : 'department_scoped',
+        metrics: {
+          activeDepartments,
+          activeAccounts,
+          enrolledStudentProfiles: studentIds.length,
+          activeParentAccounts: parentAccounts,
+          courseOfferings,
+          attendanceRatePercent,
+          pendingGatepasses,
+          approvedGatepasses,
+          verifiedGuardianLinks,
+          pendingGuardianLinks,
+          auditEventsLast30d,
+        },
+        moduleConnections: [
+          { module: 'Admin & Identity (shivank-admin)', status: 'connected', note: 'Accounts, departments, HODs, delegation, and audit logs live.' },
+          { module: 'Parent Portal (shivank-parent)', status: 'connected', note: 'Verified guardian-student links and parent notifications live.' },
+          { module: 'Student Operations (dev-student)', status: 'connected', note: 'Scoped StudentProfile, CourseOffering, AttendanceRecord, and GatepassRequest summaries connected.' },
+          { module: 'Finance Portal (yash-finance)', status: 'unavailable', note: 'College-wide fee collection and reconciliation APIs pending Finance module integration.' },
+          { module: 'Examination Portal (nishta-exam)', status: 'unavailable', note: 'College-wide exam schedules and result analytics pending Examination module integration.' },
+        ],
+      },
+    });
   } catch (error) { next(error); }
 });
 

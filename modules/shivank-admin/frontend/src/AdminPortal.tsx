@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
+import { AdminNotificationsView, AdminReportsView, GatePassesView } from './AdminIntegrationViews';
 
 type Assignment = { role: string; departmentId?: string; classId?: string };
 type CurrentUser = { id: string; displayName: string; loginId: string; assignments: Assignment[]; mustChangePassword: boolean };
@@ -82,7 +83,7 @@ export default function AdminPortal() {
   const topRole = assignments[0]?.role?.replaceAll('_', ' ') ?? 'COLLEGE STAFF';
   const canUseAdminPortal = assignments.some((entry) => ['IT_CELL_ADMIN','PRINCIPAL','DEAN','HOD'].includes(entry.role));
   const isClassMentor = assignments.some((entry) => entry.role === 'CLASS_MENTOR');
-  const visibleMenu = menu.filter((item) => canUseAdminPortal ? (item.section !== 'System settings' || assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')) : isClassMentor && ['Users & Roles','Students'].includes(item.section));
+  const visibleMenu = menu.filter((item) => canUseAdminPortal ? (item.section !== 'System settings' || assignments.some((entry) => entry.role === 'IT_CELL_ADMIN')) : isClassMentor && ['Users & Roles','Students','Gate passes','Notifications'].includes(item.section));
   function changeSection(next: Section) { setSection(next); setQuery(''); setMobileOpen(false); }
   function afterChange(message: string) { flash(message); setDataRefresh((value) => value + 1); }
   if (!canUseAdminPortal && !isClassMentor) return <div className="login-wrap"><div className="login-card"><Brand /><h1>Admin access unavailable</h1><p>Your account does not have an Admin Portal role. Sign out and use the portal assigned to you.</p><button className="btn" onClick={() => void handleLogout()}>Sign out</button></div></div>;
@@ -101,7 +102,10 @@ export default function AdminPortal() {
         {(section === 'Users & Roles' || section === 'Students' || section === 'Faculty') && <Users csrf={csrf} query={query} refresh={dataRefresh} section={section} user={user} onChanged={afterChange} />}
         {section === 'Audit logs' && <AuditLogs csrf={csrf} query={query} refresh={dataRefresh} />}
         {section === 'System settings' && <Settings csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
-        {section !== 'Dashboard' && section !== 'Departments' && section !== 'Users & Roles' && section !== 'Students' && section !== 'Faculty' && section !== 'Audit logs' && section !== 'System settings' && <IntegrationView section={section} />}
+        {section === 'Gate passes' && <GatePassesView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />}
+        {section === 'Notifications' && <AdminNotificationsView csrf={csrf} refresh={dataRefresh} onChanged={afterChange} />}
+        {section === 'Reports' && canUseAdminPortal && <AdminReportsView csrf={csrf} refresh={dataRefresh} />}
+        {section !== 'Dashboard' && section !== 'Departments' && section !== 'Users & Roles' && section !== 'Students' && section !== 'Faculty' && section !== 'Audit logs' && section !== 'System settings' && section !== 'Gate passes' && section !== 'Notifications' && (section !== 'Reports' || !canUseAdminPortal) && <IntegrationView section={section} />}
       </div>
     </main>{toast && <div className="toast" role="status">{toast}</div>}
   </div>;
