@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState, type FormEvent } from 'react';
 import ReactDOM from 'react-dom/client';
 import { SwissAuthCard } from '../../../shared/components/src';
 import App from './App';
+import CollegeWebsite from './CollegeWebsite';
 import './styles.css';
 
 type PortalActor = {
@@ -33,6 +34,16 @@ function isLibraryPath(pathname: string): boolean {
  */
 function isParentPath(pathname: string): boolean {
   return pathname === '/parent' || pathname.startsWith('/parent/');
+}
+
+/**
+ * Purpose: Determine whether the current browser pathname targets the unified ERP sign-in gateway.
+ * Inputs: Browser pathname string.
+ * Outputs: Boolean true for /erp or /login (including trailing subpaths).
+ * Side Effects: None.
+ */
+function isErpGatewayPath(pathname: string): boolean {
+  return pathname === '/erp' || pathname.startsWith('/erp/') || pathname === '/login' || pathname.startsWith('/login/');
 }
 
 function isStudentOnly(actor: PortalActor): boolean {
@@ -76,7 +87,13 @@ async function fetchJson<T>(path: string, csrf: string, init: RequestInit = {}):
   return body.data as T;
 }
 
-function RootGateway({ onRoute }: { onRoute: (path: string) => void }) {
+/**
+ * Purpose: Render the unified CampusOS ERP authentication gateway and route signed-in users to their assigned portal.
+ * Inputs: onRoute navigation callback and optional onBackToWebsite callback.
+ * Outputs: Authenticated portal App or SwissAuthCard sign-in view.
+ * Side Effects: Checks /api/auth/csrf and /api/auth/me; posts credentials to /api/auth/login on form submit.
+ */
+function RootGateway({ onRoute, onBackToWebsite }: { onRoute: (path: string) => void; onBackToWebsite?: () => void }) {
   const [checking, setChecking] = useState(true);
   const [delegateToAdmin, setDelegateToAdmin] = useState(false);
   const [csrf, setCsrf] = useState('');
@@ -183,10 +200,27 @@ function RootGateway({ onRoute }: { onRoute: (path: string) => void }) {
         <a href="/parent" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/parent</a>,{' '}
         <a href="/admin" style={{ color: 'var(--accent-red)', fontWeight: 600 }}>/admin</a>.
       </div>
+      {onBackToWebsite && (
+        <div className="helper" style={{ marginTop: 10 }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={onBackToWebsite}
+          >
+            Back to DPG Degree College Website
+          </button>
+        </div>
+      )}
     </SwissAuthCard>
   );
 }
 
+/**
+ * Purpose: Route root traffic to the DPG Degree College public website while preserving /erp and portal routes.
+ * Inputs: None.
+ * Outputs: Active React route element for CollegeWebsite, RootGateway, or App.
+ * Side Effects: Subscribes to window popstate and updates browser history on navigation.
+ */
 function PortalRouter() {
   const [pathname, setPathname] = useState(() => window.location.pathname);
 
@@ -198,13 +232,19 @@ function PortalRouter() {
 
   const navigate = useCallback((nextPath: string) => {
     if (window.location.pathname !== nextPath) {
-      window.history.replaceState({}, '', nextPath);
+      window.history.pushState({}, '', nextPath);
     }
     setPathname(nextPath);
+    window.scrollTo({ top: 0 });
   }, []);
 
-  if (isAdminPath(pathname) || isStudentPath(pathname) || isLibraryPath(pathname) || isParentPath(pathname) || window.location.hash) return <App />;
-  return <RootGateway onRoute={navigate} />;
+  if (isAdminPath(pathname) || isStudentPath(pathname) || isLibraryPath(pathname) || isParentPath(pathname) || window.location.hash) {
+    return <App />;
+  }
+  if (isErpGatewayPath(pathname)) {
+    return <RootGateway onRoute={navigate} onBackToWebsite={() => navigate('/')} />;
+  }
+  return <CollegeWebsite onNavigate={navigate} />;
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
