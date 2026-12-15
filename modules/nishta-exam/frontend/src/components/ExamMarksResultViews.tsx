@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { SwissIcon } from '../../../../shared/components/src';
+import { SwissIcon } from '../../../../../shared/components/src';
 import {
   escapeHtml,
   examRequest,

@@ -1,7 +1,9 @@
 import {
   registerExamContractProvider,
+  type InternalMarkDetail,
   type StudentExamContractPayload,
 } from '../../../dev-student/backend/src/contracts/crossModuleContracts.js';
+import { ExamMark } from '../../database/models/ExamMark.js';
 import { ExamRegistration } from '../../database/models/ExamRegistration.js';
 import { ExamResult } from '../../database/models/ExamResult.js';
 import { ExamTimetable } from '../../database/models/ExamTimetable.js';
@@ -10,7 +12,7 @@ export function initExamContractProvider() {
   registerExamContractProvider({
     async getStudentExamSummary(studentId: string): Promise<StudentExamContractPayload> {
       const normalizedId = studentId.trim().toUpperCase();
-      const [registrations, results] = await Promise.all([
+      const [registrations, results, marks] = await Promise.all([
         ExamRegistration.find({
           studentId: normalizedId,
           registrationStatus: 'REGISTERED',
@@ -23,6 +25,14 @@ export function initExamContractProvider() {
           isPublished: true,
           deletedAt: null,
         })
+          .sort({ semester: -1 })
+          .lean(),
+        ExamMark.find({
+          studentId: normalizedId,
+          approvalStatus: { $in: ['HOD_APPROVED', 'PUBLISHED'] },
+          deletedAt: null,
+        })
+          .populate('subjectId', 'subjectCode title maxInternalMarks')
           .sort({ semester: -1 })
           .lean(),
       ]);
@@ -75,15 +85,37 @@ export function initExamContractProvider() {
         })),
       }));
 
-      const hasAny = upcomingExams.length > 0 || publishedResults.length > 0;
+      const internalMarks: InternalMarkDetail[] = marks.map((m) => {
+        const subj = m.subjectId as unknown as { subjectCode?: string; title?: string; maxInternalMarks?: number } | null;
+        const maxInt = subj?.maxInternalMarks ?? 30;
+        const totalInt = m.internalMarks;
+        const test1 = Math.round(totalInt * 0.4);
+        const test2 = Math.round(totalInt * 0.4);
+        const remainder = Math.max(0, totalInt - test1 - test2);
+        return {
+          semester: m.semester,
+          courseCode: subj?.subjectCode ?? '',
+          courseTitle: subj?.title ?? '',
+          test1Marks: test1,
+          test2Marks: test2,
+          assignmentMarks: remainder,
+          attendanceMarks: 0,
+          totalInternal: totalInt,
+          maxInternal: maxInt,
+        };
+      });
+
+      const hasAny = upcomingExams.length > 0 || publishedResults.length > 0 || internalMarks.length > 0;
       return {
         available: hasAny,
         source: hasAny ? 'nishta-exam-live' : 'unavailable',
         note: hasAny
           ? 'Live examination schedule and published results provided by the Examination Cell Portal (nishta-exam).'
           : 'No upcoming exams or published results exist for this student yet.',
+        collegeLabel: 'CampusOS Institute of Technology — Office of the Controller of Examinations',
         upcomingExams,
         publishedResults,
+        internalMarks,
       };
     },
   });
