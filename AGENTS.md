@@ -22,6 +22,7 @@
   - Any dependency/version change still requires user approval, then must be committed with the root manifest and lockfile together on the owning branch.
 - Keep changes small; do not make unapproved destructive changes, refactors, renames, or deletions.
 - Enforce authorization in backend code when implementing features. Use synthetic data and never commit credentials or real student data.
+- **Direct cross-portal Admin (`IT_CELL_ADMIN`) access:** `IT_CELL_ADMIN` is authorized to log directly into and access every ERP portal (`/admin`, `/student`, `/library`, `/parent`, and upcoming `/exam`, `/finance`) using the common institutional login/session without requiring a separate `STUDENT`, `PARENT`, or departmental assignment. Portal backends must recognize `IT_CELL_ADMIN` on the server side (returning `200`/portal workspace or admin inspection view rather than `403` role-rejection) while keeping all non-admin roles strictly scoped and auditing sensitive cross-portal admin operations.
 
 ## UI/UX & Swiss Academic Design System (Mandatory for All Portals)
 

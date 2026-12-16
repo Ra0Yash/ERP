@@ -58,6 +58,7 @@ No dependencies, app configuration, or database configuration have been selected
 ## Security and ownership requirements
 
 - All authorization decisions are enforced by backend APIs, including record-level, department, and class scope.
+- **Direct cross-portal Admin (`IT_CELL_ADMIN`) access:** `IT_CELL_ADMIN` can log directly into and access any ERP portal (`/admin`, `/student`, `/library`, `/parent`, `/exam`, `/finance`) through the shared institutional login/session without needing a separate student or parent role; portal backends enforce this authority server-side while keeping non-admin users strictly scoped and auditing sensitive actions.
 - A user cannot grant a role above their authority or grant themselves permissions.
 - Class Mentors can manage student accounts only for their assigned class unless separately delegated.
 - Account creation, role changes, resets, and deactivation must produce audit records.
