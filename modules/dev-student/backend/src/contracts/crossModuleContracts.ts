@@ -181,6 +181,10 @@ export async function fetchStudentExamContract(studentId: string): Promise<Stude
 
 export async function fetchStudentFeeContract(studentId: string): Promise<StudentFeeContractPayload> {
   if (liveFinanceProvider) return liveFinanceProvider.getStudentFeeSummary(studentId);
+  return fetchFeeSnapshot(studentId);
+}
+
+export async function fetchFeeSnapshot(studentId: string): Promise<StudentFeeContractPayload> {
 
   const db = mongoose.connection.db;
   if (db) {

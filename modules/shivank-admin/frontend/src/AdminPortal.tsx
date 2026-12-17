@@ -973,7 +973,7 @@ function Users({
     }
   }
 
-  const allowedRoles = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR', 'STUDENT', 'PARENT', 'STAFF'];
+  const allowedRoles = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'FINANCE_ADMIN', 'FACULTY', 'CLASS_MENTOR', 'STUDENT', 'PARENT', 'STAFF'];
   const assignments = user.assignments;
   const mayCreateStudents = assignments.some((entry) => entry.role === 'CLASS_MENTOR');
 
@@ -1319,7 +1319,7 @@ function Settings({ csrf, refresh, onChanged }: { csrf: string; refresh: number;
                   <td className="primary-text">{rule.actorRole.replaceAll('_', ' ')}</td>
                   <td>
                     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                      {['PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'CLASS_MENTOR', 'STUDENT', 'PARENT', 'STAFF'].map((roleOption) => (
+                      {['PRINCIPAL', 'DEAN', 'HOD', 'FINANCE_ADMIN', 'FACULTY', 'CLASS_MENTOR', 'STUDENT', 'PARENT', 'STAFF'].map((roleOption) => (
                         <label
                           key={roleOption}
                           style={{ display: 'inline-flex', gap: 5, alignItems: 'center', fontSize: 11, color: 'var(--ink-secondary)' }}

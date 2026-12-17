@@ -298,7 +298,7 @@ export async function getFinanceContractForStudent(
   studentId: string,
 ): Promise<LibraryFinanceContractPayload> {
   const isSelfStudent = actor.assignments.some((a) => a.role === 'STUDENT') && actor.studentId?.toUpperCase() === studentId.trim().toUpperCase();
-  const isStaffOrAdmin = hasRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'STAFF');
+  const isStaffOrAdmin = hasRole(actor, 'IT_CELL_ADMIN', 'FINANCE_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'FACULTY', 'STAFF');
   if (!isSelfStudent && !isStaffOrAdmin) {
     throw new LibraryError(403, 'You are not authorized to inspect this student fine ledger.');
   }
