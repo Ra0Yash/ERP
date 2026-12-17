@@ -185,7 +185,7 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
           {!ledger ? !error && <p role="status">Loading invoices…</p> : !ledger.rows.length ? <EmptyState message="No matching invoices" detail="Check your filters or issue an invoice from a fee structure." /> :
             <Table headings={['Student','Invoice','Due date','Net INR','Collected INR','Balance INR','Status']}>
               {ledger.rows.map(r => <tr key={r.invoiceNo}><td>{r.studentId}</td><td>
-                <button className="btn btn-sm" title={r.invoiceNo} onClick={() => { setError(''); setModal(r); }}>{r.code} · {r.invoiceNo.slice(4,12)}</button>
+                <button className="btn btn-sm" title={r.invoiceNo} onClick={() => { setError(''); setModal(r); }}>{r.code}{r.invoiceNo === 'FIN-' + r.code ? '' : ' · ' + r.invoiceNo.slice(4,12)}</button>
               </td><td>{r.dueDate}</td>{[r.amount,r.paidAmount,r.balanceAmount].map((n,i) => <td className="amount" key={i}>{money(n)}</td>)}
                 <td><StatusBadge status={r.voidReason ? 'VOID' : r.status} tone={r.voidReason ? 'neutral' : r.balanceAmount ? 'warning' : 'success'} /></td></tr>)}
             </Table>}
