@@ -14,7 +14,7 @@
     "seed:parent": "npm run seed:parent --workspace college-erp-api",
     "test:admin": "node --test modules/shivank-admin/backend/test/*.test.mjs",
     "test:admin:http": "npm exec --workspace college-erp-api -- tsx --test test/adminHttp.test.ts",
-    "test:finance": "tsx --test modules/yash-finance/backend/test/*.test.mjs",
+    "test:finance": "npm exec --workspace college-erp-api -- tsx --test ../../modules/yash-finance/backend/test/*.test.mjs",
     "test:parent": "node --test modules/shivank-parent/backend/test/*.test.mjs"
   }
 }
