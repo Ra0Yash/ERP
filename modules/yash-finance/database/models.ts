@@ -26,3 +26,9 @@ invoice.index({ 'receipts.receiptNo': 1 }, { unique: true, sparse: true });
 export const Structure = model('FinanceStructure', structure);
 export const Invoice = model('FinanceInvoice', invoice);
 export type Bill = InferSchemaType<typeof invoice>;
+
+const review = new Schema({
+  studentId: text, issueCode: text, amountPaise: amount, decision: text, reviewedBy: text,
+}, { timestamps: true });
+review.index({ studentId: 1, issueCode: 1 }, { unique: true });
+export const FineReview = model('FinanceFineReview', review);
