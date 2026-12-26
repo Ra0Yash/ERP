@@ -240,7 +240,7 @@ function portalAvailabilityGuard(moduleKey: PortalToggleKey): express.RequestHan
         return;
       }
       let isItCellAdmin = false;
-      if (req.session.userId) {
+      if (req.session.userId && mongoose.isValidObjectId(req.session.userId)) {
         const account = await User.findOne({ _id: req.session.userId, status: 'active', deletedAt: null })
           .select('assignments.role')
           .lean();
@@ -253,6 +253,11 @@ function portalAvailabilityGuard(moduleKey: PortalToggleKey): express.RequestHan
       }
       next();
     } catch {
+      const controls = cachedControls?.value ?? DEFAULT_CONTROLS;
+      if (controls.maintenanceMode) {
+        res.status(503).json({ error: controls.maintenanceMessage || 'System is temporarily under maintenance.' });
+        return;
+      }
       next();
     }
   };
@@ -315,6 +320,10 @@ app.use((error: unknown, req: express.Request, res: express.Response, _next: exp
     statusCode = 400;
     errorType = 'MongooseValidationError';
     publicMessage = 'The submitted data is invalid.';
+  } else if (error instanceof mongoose.Error.CastError) {
+    statusCode = 400;
+    errorType = 'MongooseCastError';
+    publicMessage = 'Invalid resource identifier.';
   } else if (error && typeof error === 'object' && 'name' in error && error.name === 'ZodError') {
     statusCode = 400;
     errorType = 'ZodValidationError';
