@@ -9,6 +9,8 @@ import { StudentProfile } from '../../../dev-student/database/models/StudentProf
 import { CommGroup } from '../../../communication/database/models/CommGroup.js';
 import { Invoice as FinanceInvoice } from '../../../yash-finance/database/models.js';
 import { FacultyAppointment } from '../../../shivank-faculty/database/models/FacultyAppointment.js';
+import { ExamResult, RESULT_STATUSES } from '../../../nishta-exam/database/models/ExamResult.js';
+import { BookIssue } from '../../../saurabh-library/database/models/BookIssue.js';
 import { AuditLog } from '../../database/models/AuditLog.js';
 import { Department } from '../../database/models/Department.js';
 import { User } from '../../database/models/User.js';
@@ -440,5 +442,200 @@ superAdminDataRouter.patch('/comm/groups/:groupId/members', async (req, res, nex
     );
 
     res.json({ data: { groupId: String(group._id), loginId: user.loginId, action: input.action } });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Search ExamResult records across the college for Super Admin direct DB override.
+ * Inputs: Optional query string q (studentId, rollNumber, or studentName).
+ * Outputs: JSON { data: { items } } array of exam results.
+ * Side Effects: Read-only MongoDB query on ExamResult.
+ */
+superAdminDataRouter.get('/exams', async (req, res, next) => {
+  try {
+    const q = String(req.query.q ?? '').trim();
+    const filter: Record<string, unknown> = { deletedAt: null };
+    if (q) {
+      const rx = new RegExp(escapeRegex(q), 'i');
+      filter.$or = [{ studentId: rx }, { rollNumber: rx }, { studentName: rx }];
+    }
+    const rows = await ExamResult.find(filter)
+      .select('_id studentId rollNumber studentName classId semester academicYear totalObtained totalMax percentage sgpa resultStatus isPublished')
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+    res.json({
+      data: {
+        items: rows.map((r) => ({
+          id: String(r._id),
+          studentId: r.studentId,
+          rollNumber: r.rollNumber,
+          studentName: r.studentName,
+          classId: r.classId,
+          semester: r.semester,
+          academicYear: r.academicYear,
+          totalObtained: r.totalObtained,
+          totalMax: r.totalMax,
+          percentage: r.percentage,
+          sgpa: r.sgpa,
+          resultStatus: r.resultStatus,
+          isPublished: Boolean(r.isPublished),
+        })),
+      },
+    });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Allow IT_CELL_ADMIN to override an ExamResult status or publish flag with mandatory AuditLog reason.
+ * Inputs: Path param id and body { resultStatus?, isPublished?, reason }.
+ * Outputs: Updated exam result status JSON.
+ * Side Effects: Updates ExamResult and writes AuditLog.
+ */
+superAdminDataRouter.patch('/exams/results/:id', async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      res.status(400).json({ error: 'Invalid exam result ID.' });
+      return;
+    }
+    const input = z.object({
+      resultStatus: z.enum(RESULT_STATUSES).optional(),
+      isPublished: z.boolean().optional(),
+      reason: z.string().trim().min(3, 'Enter a reason for audit log.').max(240),
+    }).strict().parse(req.body ?? {});
+    const actor = actorFrom(res);
+    const result = await ExamResult.findOne({ _id: req.params.id, deletedAt: null });
+    if (!result) { res.status(404).json({ error: 'Exam result not found.' }); return; }
+
+    if (input.resultStatus !== undefined) result.resultStatus = input.resultStatus;
+    if (input.isPublished !== undefined) {
+      result.isPublished = input.isPublished;
+      result.publishedAt = input.isPublished ? new Date() : null;
+      result.publishedBy = input.isPublished ? new Types.ObjectId(actor.id) : null;
+    }
+    await result.save();
+
+    await logOverride(
+      actor,
+      'EXAM_RESULT',
+      `Overrode ExamResult for ${result.studentId} (status: ${result.resultStatus}, published: ${result.isPublished}).`,
+      String(result._id),
+      result.studentId,
+      { reason: input.reason, resultStatus: result.resultStatus, isPublished: result.isPublished },
+    );
+
+    res.json({ data: { id: String(result._id), resultStatus: result.resultStatus, isPublished: result.isPublished } });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Search Library BookIssue records (active loans & pending fines) for Super Admin direct override.
+ * Inputs: Optional query string q (issueCode, borrowerLoginId, or borrowerStudentId).
+ * Outputs: JSON { data: { items } } array of library issues.
+ * Side Effects: Read-only MongoDB query on BookIssue.
+ */
+superAdminDataRouter.get('/library', async (req, res, next) => {
+  try {
+    const q = String(req.query.q ?? '').trim();
+    const filter: Record<string, unknown> = { deletedAt: null };
+    if (q) {
+      const rx = new RegExp(escapeRegex(q), 'i');
+      filter.$or = [{ issueCode: rx }, { borrowerLoginId: rx }, { borrowerStudentId: rx }];
+    }
+    const rows = await BookIssue.find(filter)
+      .select('_id issueCode borrowerLoginId borrowerStudentId status fineAmount fineStatus dueAt returnedAt overdueDays')
+      .sort({ issuedAt: -1 })
+      .limit(50)
+      .lean();
+    res.json({
+      data: {
+        items: rows.map((r) => ({
+          id: String(r._id),
+          issueCode: r.issueCode,
+          borrowerLoginId: r.borrowerLoginId,
+          borrowerStudentId: r.borrowerStudentId ?? '',
+          status: r.status,
+          fineAmount: r.fineAmount,
+          fineStatus: r.fineStatus,
+          overdueDays: r.overdueDays,
+          dueAt: r.dueAt instanceof Date ? r.dueAt.toISOString() : String(r.dueAt),
+          returnedAt: r.returnedAt instanceof Date ? r.returnedAt.toISOString() : null,
+        })),
+      },
+    });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Waive a pending library fine with mandatory reason (never hard-deletes).
+ * Inputs: Path param id and body { reason }.
+ * Outputs: Updated fine status JSON.
+ * Side Effects: Updates BookIssue.fineStatus to 'waived' and writes AuditLog.
+ */
+superAdminDataRouter.patch('/library/issues/:id/waive', async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      res.status(400).json({ error: 'Invalid library issue ID.' });
+      return;
+    }
+    const input = z.object({
+      reason: z.string().trim().min(3, 'Enter a reason for waiving this fine.').max(240),
+    }).strict().parse(req.body ?? {});
+    const actor = actorFrom(res);
+    const issue = await BookIssue.findOne({ _id: req.params.id, deletedAt: null });
+    if (!issue) { res.status(404).json({ error: 'Library issue record not found.' }); return; }
+
+    issue.fineStatus = 'waived';
+    issue.fineNote = input.reason;
+    await issue.save();
+
+    await logOverride(
+      actor,
+      'LIBRARY_FINE',
+      `Waived fine (₹${issue.fineAmount}) for issue ${issue.issueCode}.`,
+      String(issue._id),
+      issue.issueCode,
+      { reason: input.reason, fineAmount: issue.fineAmount },
+    );
+
+    res.json({ data: { id: String(issue._id), fineStatus: 'waived' } });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Force-mark an active library book issue as returned with mandatory reason.
+ * Inputs: Path param id and body { reason }.
+ * Outputs: Updated issue status JSON.
+ * Side Effects: Updates BookIssue.status to 'returned' and writes AuditLog.
+ */
+superAdminDataRouter.patch('/library/issues/:id/return', async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      res.status(400).json({ error: 'Invalid library issue ID.' });
+      return;
+    }
+    const input = z.object({
+      reason: z.string().trim().min(3, 'Enter a reason for marking returned.').max(240),
+    }).strict().parse(req.body ?? {});
+    const actor = actorFrom(res);
+    const issue = await BookIssue.findOne({ _id: req.params.id, deletedAt: null });
+    if (!issue) { res.status(404).json({ error: 'Library issue record not found.' }); return; }
+
+    issue.status = 'returned';
+    issue.returnedAt = new Date();
+    issue.returnedToUserId = new Types.ObjectId(actor.id);
+    issue.notes = input.reason;
+    await issue.save();
+
+    await logOverride(
+      actor,
+      'LIBRARY_RETURN',
+      `Force-marked library issue ${issue.issueCode} as returned.`,
+      String(issue._id),
+      issue.issueCode,
+      { reason: input.reason },
+    );
+
+    res.json({ data: { id: String(issue._id), status: 'returned' } });
   } catch (error) { next(error); }
 });

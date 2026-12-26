@@ -477,7 +477,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
       onSearchChange={setQuery}
       searchPlaceholder="Search name, login ID, code…"
       searchSuggestions={searchSuggestions}
-      portalSwitcher={portalSwitcher}
+      portalSwitcher={isItCellAdmin ? undefined : portalSwitcher}
       onNotificationsClick={() => changeSection('Notifications')}
       hasUnreadNotifications
       userName={user.displayName}
