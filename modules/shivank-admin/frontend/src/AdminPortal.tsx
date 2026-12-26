@@ -542,6 +542,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
         (section !== 'Faculty requests' || !canUseAdminPortal) &&
         section !== 'Audit logs' &&
         section !== 'System health' &&
+        (section !== 'Data Control' || !isItCellAdmin) &&
         section !== 'Active sessions' &&
         section !== 'Error logs' &&
         section !== 'Escalations' &&
@@ -2668,7 +2669,11 @@ function IntegrationView({ section }: { section: Section }) {
       owner: 'Administrative analytics',
     },
   };
-  const selected = info[section];
+  const selected = info[section] ?? {
+    title: section,
+    copy: 'This module view is managed in the Admin Console.',
+    owner: 'Administration',
+  };
 
   return (
     <>
