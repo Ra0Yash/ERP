@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   DialogModal,
@@ -67,6 +67,8 @@ const GROUP_LABELS: Record<'overview' | 'work' | 'academics' | 'operations', str
   operations: 'Operations',
 };
 
+const HodControlPanel = lazy(() => import('./HodControlPanel'));
+
 /**
  * Purpose: Render the backend-driven, role-adaptive Faculty Portal shell (HOD, Dean, Principal, Class Mentor, Faculty, Staff, and IT Cell Admin inspection).
  * Inputs: Optional portalSwitcher items from root App.
@@ -94,7 +96,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
   const [authError, setAuthError] = useState('');
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
-  const [activeNav, setActiveNav] = useState<FacultyResource | 'communication'>('dashboard');
+  const [activeNav, setActiveNav] = useState<FacultyResource | 'communication' | 'hod_control'>('dashboard');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchSuggestions, setSearchSuggestions] = useState<SearchSuggestionItem[]>([]);
 
@@ -330,6 +332,12 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
                 : undefined,
         })),
     }));
+    if (['HOD', 'DEAN', 'PRINCIPAL', 'IT_CELL_ADMIN'].includes(bootstrap.manifest.highestRole)) {
+      groups.push({
+        label: 'Department Control',
+        items: [{ id: 'hod_control' as FacultyResource, label: 'Dept Management', icon: 'settings', badge: undefined }],
+      });
+    }
     groups.push({
       label: 'Communication',
       items: [{ id: 'communication' as FacultyResource, label: 'Communication Desk', icon: 'bell', badge: undefined }],
@@ -467,10 +475,16 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
     <PortalShell
       portalLabel="Faculty Portal"
       breadcrumbRoot={bootstrap.manifest.personaLabel}
-      breadcrumbCurrent={activeNav === 'communication' ? 'Communication Desk' : (currentNav?.label ?? 'Overview')}
+      breadcrumbCurrent={
+        activeNav === 'communication'
+          ? 'Communication Desk'
+          : activeNav === 'hod_control'
+            ? 'Dept Management'
+            : (currentNav?.label ?? 'Overview')
+      }
       navGroups={navGroups}
       activeNavId={activeNav}
-      onSelectNav={(id) => { setActiveNav(id as FacultyResource | 'communication'); setSearchQuery(''); }}
+      onSelectNav={(id) => { setActiveNav(id as FacultyResource | 'communication' | 'hod_control'); setSearchQuery(''); }}
       footerTitle={bootstrap.manifest.highestRole.replaceAll('_', ' ')}
       footerCaption={`Rank ${bootstrap.manifest.hierarchyRank} · ${bootstrap.manifest.scopeSummary}`}
       searchQuery={searchQuery}
@@ -656,7 +670,16 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
           </form>
         </DialogModal>
       )}
-      {activeNav === 'communication' ? (
+      {activeNav === 'hod_control' && ['HOD', 'DEAN', 'PRINCIPAL', 'IT_CELL_ADMIN'].includes(bootstrap.manifest.highestRole) ? (
+        <Suspense fallback={<EmptyState message="Loading Department Management…" />}>
+          <HodControlPanel
+            api={api}
+            csrf={csrf}
+            scopeSummary={bootstrap.manifest.scopeSummary}
+            onToast={showToast}
+          />
+        </Suspense>
+      ) : activeNav === 'communication' ? (
         <EmbeddedCommDesk mode="faculty" />
       ) : bootstrap.manifest.navigation.length === 0 ? (
         <InlineNotice tone="warning" title="No modules assigned">
@@ -674,7 +697,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
         <FacultyAssignmentsDesk api={api} manifest={bootstrap.manifest} onToast={showToast} />
       ) : activeNav === 'marks' ? (
         <FacultyMarksDesk api={api} manifest={bootstrap.manifest} onToast={showToast} />
-      ) : activeNav ? (
+      ) : activeNav && activeNav !== 'hod_control' ? (
         <FacultyScopedResourceView
           resource={activeNav}
           api={api}
