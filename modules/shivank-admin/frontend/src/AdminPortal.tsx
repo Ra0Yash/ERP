@@ -869,7 +869,14 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
   const [facultyModal, setFacultyModal] = useState<{
     department: Department;
     members: Array<{ _id: string; loginId: string; displayName: string; email: string; status: string }>;
-    candidates: Array<{ _id: string; loginId: string; displayName: string; email: string }>;
+    candidates: Array<{
+      _id: string;
+      loginId: string;
+      displayName: string;
+      email: string;
+      currentDepartmentCode?: string | null;
+      currentDepartmentName?: string | null;
+    }>;
     selectedLoginId: string;
     busy: boolean;
     error: string;
@@ -886,7 +893,14 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
     try {
       const data = await request<{
         members: Array<{ _id: string; loginId: string; displayName: string; email: string; status: string }>;
-        candidates: Array<{ _id: string; loginId: string; displayName: string; email: string }>;
+        candidates: Array<{
+          _id: string;
+          loginId: string;
+          displayName: string;
+          email: string;
+          currentDepartmentCode?: string | null;
+          currentDepartmentName?: string | null;
+        }>;
       }>(`/admin/departments/${item._id}/faculty`, csrf);
       setFacultyModal({
         department: item,
@@ -1147,7 +1161,7 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
                     ) : (
                       facultyModal.candidates.map((c) => (
                         <option key={c._id} value={c.loginId}>
-                          {c.displayName} ({c.loginId})
+                          {c.displayName} ({c.loginId}) — {c.currentDepartmentCode ? `In ${c.currentDepartmentCode} · Switch` : 'Unassigned'}
                         </option>
                       ))
                     )}
@@ -1160,7 +1174,11 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
                 disabled={!facultyModal.selectedLoginId || facultyModal.busy}
                 onClick={() => void updateDepartmentFaculty('add', facultyModal.selectedLoginId)}
               >
-                {facultyModal.busy ? 'Updating…' : 'Add'}
+                {facultyModal.busy
+                  ? 'Updating…'
+                  : facultyModal.candidates.find((c) => c.loginId === facultyModal.selectedLoginId)?.currentDepartmentCode
+                    ? 'Switch Department'
+                    : 'Add'}
               </button>
             </div>
 

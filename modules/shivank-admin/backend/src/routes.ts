@@ -513,6 +513,9 @@ adminRouter.get('/departments/:id/faculty', requireAnyRole(...adminRoles), async
     ]);
 
     const memberIds = new Set(members.map((m) => String(m._id)));
+    const allDepts = await Department.find({ deletedAt: null }).select('_id code name').lean();
+    const deptById = new Map(allDepts.map((d) => [String(d._id), d]));
+
     res.json({
       data: {
         department: { _id: String(dept._id), code: dept.code, name: dept.name },
@@ -525,12 +528,20 @@ adminRouter.get('/departments/:id/faculty', requireAnyRole(...adminRoles), async
         })),
         candidates: allFaculty
           .filter((u) => !memberIds.has(String(u._id)))
-          .map((u) => ({
-            _id: String(u._id),
-            loginId: u.loginId,
-            displayName: u.displayName,
-            email: u.email ?? '',
-          })),
+          .map((u) => {
+            const existingFac = (u.assignments ?? []).find(
+              (a) => (a.role === 'FACULTY' || a.role === 'CLASS_MENTOR') && a.departmentId,
+            );
+            const curDept = existingFac?.departmentId ? deptById.get(String(existingFac.departmentId)) : undefined;
+            return {
+              _id: String(u._id),
+              loginId: u.loginId,
+              displayName: u.displayName,
+              email: u.email ?? '',
+              currentDepartmentCode: curDept?.code ?? null,
+              currentDepartmentName: curDept?.name ?? null,
+            };
+          }),
       },
     });
   } catch (error) { next(error); }
@@ -563,17 +574,25 @@ adminRouter.patch('/departments/:id/faculty', requireAnyRole(...adminRoles), asy
 
     if (payload.action === 'add') {
       if (target.status !== 'active') { res.status(400).json({ error: 'Only active accounts can be added to a department.' }); return; }
-      const alreadyInDept = (target.assignments ?? []).some(
-        (a) => (a.role === 'FACULTY' || a.role === 'CLASS_MENTOR') && String(a.departmentId ?? '') === departmentId,
+      const previousFacultyDept = (target.assignments ?? []).find(
+        (a) => (a.role === 'FACULTY' || a.role === 'CLASS_MENTOR') && a.departmentId && String(a.departmentId) !== departmentId,
       );
-      if (!alreadyInDept) {
-        const cleaned = (target.assignments ?? []).filter(
-          (a) => !((a.role === 'FACULTY' || a.role === 'CLASS_MENTOR') && !a.departmentId),
-        );
-        const nextAssignments = [...cleaned, { role: 'FACULTY', departmentId: deptOid, permissions: [] }];
-        await User.updateOne({ _id: target._id }, { $set: { assignments: nextAssignments } });
-      }
-      await audit(actor, 'DEPARTMENT_FACULTY_ADDED', `Added ${target.loginId} to department ${dept.code}.`, departmentId, target.loginId, { departmentId });
+      // Enforce strictly ONE department per faculty: replace all previous FACULTY/CLASS_MENTOR entries with the new department.
+      const nonFacultyAssignments = (target.assignments ?? []).filter(
+        (a) => a.role !== 'FACULTY' && a.role !== 'CLASS_MENTOR',
+      );
+      const nextAssignments = [...nonFacultyAssignments, { role: 'FACULTY', departmentId: deptOid, permissions: [] }];
+      await User.updateOne({ _id: target._id }, { $set: { assignments: nextAssignments } });
+      await audit(
+        actor,
+        previousFacultyDept ? 'DEPARTMENT_FACULTY_SWITCHED' : 'DEPARTMENT_FACULTY_ADDED',
+        previousFacultyDept
+          ? `Switched ${target.loginId} to department ${dept.code}.`
+          : `Added ${target.loginId} to department ${dept.code}.`,
+        departmentId,
+        target.loginId,
+        { departmentId, previousDepartmentId: previousFacultyDept?.departmentId ? String(previousFacultyDept.departmentId) : null },
+      );
     } else {
       const remaining = (target.assignments ?? []).filter(
         (a) => !((a.role === 'FACULTY' || a.role === 'CLASS_MENTOR') && String(a.departmentId ?? '') === departmentId),
