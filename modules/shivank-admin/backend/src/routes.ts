@@ -29,6 +29,7 @@ import { GuardianStudentLink } from '../../../shivank-parent/database/models/Gua
 import { ParentNotification } from '../../../shivank-parent/database/models/ParentNotification.js';
 import { computeAgeHours } from './incidentHelpers.js';
 import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
+import { invalidateHierarchyGraph } from '../../../../shared/auth/backend/hierarchyGraph.js';
 import {
   adminRequestHasValidCsrf,
   buildDefaultAcademicWindow,
@@ -414,6 +415,7 @@ adminRouter.patch('/departments/:id/hod', requireAnyRole('IT_CELL_ADMIN', 'PRINC
         ).catch(() => undefined);
       }
       await audit(actor, 'DEPARTMENT_HOD_REMOVED', `Removed HOD from department ${previous.code}.`, departmentId, previous.code, { departmentId });
+      invalidateHierarchyGraph();
       res.json({ data: { departmentId, hodName: null, loginId: null } });
       return;
     }
@@ -458,6 +460,7 @@ adminRouter.patch('/departments/:id/hod', requireAnyRole('IT_CELL_ADMIN', 'PRINC
     if (!department) { res.status(404).json({ error: 'Department not found.' }); return; }
     try {
       await audit(actor, 'DEPARTMENT_HOD_ASSIGNED', `Assigned ${candidate.loginId} as HOD of ${previous.code}.`, departmentId, candidate.loginId, { departmentId });
+      invalidateHierarchyGraph();
     } catch (error) {
       await Department.updateOne({ _id: departmentId }, { $set: { hodUserId: previous.hodUserId ?? null } });
       throw error;
@@ -681,6 +684,7 @@ adminRouter.post('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async 
         })
       : [];
 
+    invalidateHierarchyGraph();
     res.setHeader('Cache-Control', 'no-store');
     res.status(201).json({ data: { loginId: account.loginId, initialPassword: temporaryPassword, dispatch } });
   } catch (error) { next(error); }

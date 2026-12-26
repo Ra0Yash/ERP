@@ -1,10 +1,10 @@
 import { Types } from 'mongoose';
 import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
+import { getAccessibleClassKeys, getHierarchySnapshot, matchesStudentGroupKeys } from '../../../../shared/auth/backend/hierarchyGraph.js';
 import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
 import { Department } from '../../../shivank-admin/database/models/Department.js';
 import { User } from '../../../shivank-admin/database/models/User.js';
-import { CourseOffering } from '../../../dev-student/database/models/CourseOffering.js';
 import { CourseTeachingBinding } from '../../../shivank-faculty/database/models/CourseTeachingBinding.js';
 import { CommGroup, type CommGroupType } from '../../database/models/CommGroup.js';
 import { CommGroupMessage } from '../../database/models/CommGroupMessage.js';
@@ -120,48 +120,11 @@ async function resolveFacultyAssignedClassKeys(
   actorId: string,
   assignments: Array<{ classId?: string }>,
 ): Promise<Set<string>> {
-  const keys = new Set<string>();
-  for (const a of assignments) {
-    const cid = a.classId?.trim().toUpperCase();
-    if (cid) keys.add(cid);
-  }
-  if (Types.ObjectId.isValid(actorId)) {
-    const bindings = await CourseTeachingBinding.find({
-      currentFacultyUserId: new Types.ObjectId(actorId),
-      status: 'active',
-      deletedAt: null,
-    })
-      .select('classId section courseOfferingId')
-      .lean();
-    const courseIds = bindings
-      .map((b) => b.courseOfferingId)
-      .filter((id): id is Types.ObjectId => Boolean(id));
-    const courses = courseIds.length
-      ? await CourseOffering.find({ _id: { $in: courseIds }, deletedAt: null })
-          .select('courseCode title')
-          .lean()
-      : [];
-    const courseMap = new Map(courses.map((c) => [String(c._id), c]));
-
-    for (const b of bindings) {
-      const cid = String(b.classId ?? '').trim().toUpperCase();
-      if (cid) {
-        keys.add(cid);
-        const sec = String(b.section ?? '').trim().toUpperCase();
-        if (sec) keys.add(`${cid}-${sec}`);
-      }
-      const course = courseMap.get(String(b.courseOfferingId));
-      if (course?.courseCode) {
-        const code = String(course.courseCode).trim().toUpperCase();
-        if (code.length >= 2) keys.add(code);
-      }
-      if (course?.title) {
-        const title = String(course.title).trim().toUpperCase();
-        if (title.length >= 3) keys.add(title);
-      }
-    }
-  }
-  return keys;
+  const snapshot = await getHierarchySnapshot();
+  const explicitClassIds = assignments
+    .map((a) => a.classId?.trim() ?? '')
+    .filter(Boolean);
+  return getAccessibleClassKeys(snapshot, actorId, explicitClassIds);
 }
 
 /**
@@ -176,14 +139,7 @@ function groupMatchesFacultyClass(
   name: string,
   classKeys: Set<string>,
 ): boolean {
-  if (groupType === 'FACULTY_OFFICIAL' || classKeys.size === 0) return false;
-  const label = `${classLabel} ${name}`.toUpperCase();
-  for (const key of classKeys) {
-    if (key.length >= 2 && label.includes(key)) {
-      return true;
-    }
-  }
-  return false;
+  return matchesStudentGroupKeys(groupType, classLabel, name, classKeys);
 }
 
 /**
