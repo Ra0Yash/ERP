@@ -1,6 +1,7 @@
 import { Department } from '../../../modules/shivank-admin/database/models/Department.js';
 import { User } from '../../../modules/shivank-admin/database/models/User.js';
 import { CourseTeachingBinding } from '../../../modules/shivank-faculty/database/models/CourseTeachingBinding.js';
+import { FacultyAppointment } from '../../../modules/shivank-faculty/database/models/FacultyAppointment.js';
 import { CourseOffering } from '../../../modules/dev-student/database/models/CourseOffering.js';
 import { StudentProfile } from '../../../modules/dev-student/database/models/StudentProfile.js';
 
@@ -52,6 +53,19 @@ export interface GraphStudentRecord {
   classId: string;
 }
 
+export interface GraphAppointmentNode {
+  id: string;
+  facultyUserId: string;
+  departmentId: string;
+  appointmentType: string;
+  title: string;
+  classId: string;
+  section: string;
+  courseCode: string;
+  subjectLabel: string;
+  customModuleKey: string;
+}
+
 export interface HierarchyGraphSnapshot {
   builtAt: number;
   deptById: Map<string, GraphDepartmentNode>;
@@ -65,6 +79,7 @@ export interface HierarchyGraphSnapshot {
   deptToCourses: Map<string, Set<string>>;
   deptToStudents: Map<string, Set<string>>;
   facultyToBindings: Map<string, GraphBindingEdge[]>;
+  facultyToAppointments: Map<string, GraphAppointmentNode[]>;
   classToFaculty: Map<string, Set<string>>;
   classToStudents: Map<string, Set<string>>;
 }
@@ -119,6 +134,7 @@ export function buildHierarchyGraphFromRecords(input: {
   users: GraphUserRecord[];
   bindings: GraphBindingEdge[];
   students: GraphStudentRecord[];
+  appointments?: GraphAppointmentNode[];
 }): HierarchyGraphSnapshot {
   const deptById = new Map<string, GraphDepartmentNode>();
   const collegeWideUserIds = new Set<string>();
@@ -131,6 +147,7 @@ export function buildHierarchyGraphFromRecords(input: {
   const deptToCourses = new Map<string, Set<string>>();
   const deptToStudents = new Map<string, Set<string>>();
   const facultyToBindings = new Map<string, GraphBindingEdge[]>();
+  const facultyToAppointments = new Map<string, GraphAppointmentNode[]>();
   const classToFaculty = new Map<string, Set<string>>();
   const classToStudents = new Map<string, Set<string>>();
 
@@ -193,6 +210,15 @@ export function buildHierarchyGraphFromRecords(input: {
     }
   }
 
+  for (const appt of input.appointments ?? []) {
+    const list = facultyToAppointments.get(appt.facultyUserId) ?? [];
+    list.push(appt);
+    facultyToAppointments.set(appt.facultyUserId, list);
+    if (appt.classId && (appt.appointmentType === 'SUBJECT_TEACHER' || appt.appointmentType === 'CLASS_COORDINATOR')) {
+      addToSetMap(classToFaculty, appt.classId.trim().toUpperCase(), appt.facultyUserId);
+    }
+  }
+
   return {
     builtAt: Date.now(),
     deptById,
@@ -206,6 +232,7 @@ export function buildHierarchyGraphFromRecords(input: {
     deptToCourses,
     deptToStudents,
     facultyToBindings,
+    facultyToAppointments,
     classToFaculty,
     classToStudents,
   };
@@ -234,7 +261,7 @@ export async function getHierarchySnapshot(ttlMs = DEFAULT_TTL_MS): Promise<Hier
   if (inflightBuild) return inflightBuild;
 
   inflightBuild = (async () => {
-    const [departments, users, bindings, courses, students] = await Promise.all([
+    const [departments, users, bindings, courses, students, appointments] = await Promise.all([
       Department.find({ status: 'active', deletedAt: null }).select('_id code name hodUserId').lean(),
       User.find({ status: 'active', deletedAt: null }).select('_id status assignments').lean(),
       CourseTeachingBinding.find({ status: 'active', deletedAt: null })
@@ -242,6 +269,9 @@ export async function getHierarchySnapshot(ttlMs = DEFAULT_TTL_MS): Promise<Hier
         .lean(),
       CourseOffering.find({ deletedAt: null }).select('_id courseCode title').lean(),
       StudentProfile.find({ deletedAt: null }).select('studentId departmentId classId').lean(),
+      FacultyAppointment.find({ status: 'active', deletedAt: null })
+        .select('_id facultyUserId departmentId appointmentType title classId section courseCode subjectLabel customModuleKey')
+        .lean(),
     ]);
 
     const courseMap = new Map(courses.map((c) => [String(c._id), c]));
@@ -278,6 +308,18 @@ export async function getHierarchySnapshot(ttlMs = DEFAULT_TTL_MS): Promise<Hier
         studentId: s.studentId,
         departmentId: s.departmentId ? String(s.departmentId) : '',
         classId: String(s.classId ?? '').trim().toUpperCase(),
+      })),
+      appointments: appointments.map((a) => ({
+        id: String(a._id),
+        facultyUserId: String(a.facultyUserId),
+        departmentId: String(a.departmentId),
+        appointmentType: a.appointmentType,
+        title: a.title,
+        classId: String(a.classId ?? '').trim().toUpperCase(),
+        section: String(a.section ?? '').trim().toUpperCase(),
+        courseCode: String(a.courseCode ?? '').trim().toUpperCase(),
+        subjectLabel: String(a.subjectLabel ?? '').trim().toUpperCase(),
+        customModuleKey: String(a.customModuleKey ?? '').trim().toUpperCase(),
       })),
     });
 
@@ -363,6 +405,17 @@ export function getAccessibleClassKeys(
     }
     if (b.courseCode.length >= 2) keys.add(b.courseCode);
     if (b.courseTitle.length >= 3) keys.add(b.courseTitle);
+  }
+  const appts = snapshot.facultyToAppointments.get(actorId) ?? [];
+  for (const a of appts) {
+    if (a.appointmentType === 'SUBJECT_TEACHER' || a.appointmentType === 'CLASS_COORDINATOR') {
+      if (a.classId) {
+        keys.add(a.classId);
+        if (a.section) keys.add(`${a.classId}-${a.section}`);
+      }
+      if (a.courseCode.length >= 2) keys.add(a.courseCode);
+      if (a.subjectLabel.length >= 3) keys.add(a.subjectLabel);
+    }
   }
   return keys;
 }
