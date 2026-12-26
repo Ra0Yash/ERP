@@ -866,6 +866,63 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<Department | null>(null);
   const [statusFilter, setStatusFilter] = useState('');
+  const [facultyModal, setFacultyModal] = useState<{
+    department: Department;
+    members: Array<{ _id: string; loginId: string; displayName: string; email: string; status: string }>;
+    candidates: Array<{ _id: string; loginId: string; displayName: string; email: string }>;
+    selectedLoginId: string;
+    busy: boolean;
+    error: string;
+  } | null>(null);
+
+  /**
+   * Purpose: Open the Department Faculty management modal showing current faculty and available candidates to add.
+   * Inputs: Target Department record.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls GET /api/admin/departments/:id/faculty and opens facultyModal.
+   */
+  async function openFacultyManager(item: Department) {
+    setError('');
+    try {
+      const data = await request<{
+        members: Array<{ _id: string; loginId: string; displayName: string; email: string; status: string }>;
+        candidates: Array<{ _id: string; loginId: string; displayName: string; email: string }>;
+      }>(`/admin/departments/${item._id}/faculty`, csrf);
+      setFacultyModal({
+        department: item,
+        members: data.members,
+        candidates: data.candidates,
+        selectedLoginId: data.candidates[0]?.loginId ?? '',
+        busy: false,
+        error: '',
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to load department faculty.');
+    }
+  }
+
+  /**
+   * Purpose: Add or remove a faculty member from the currently open department modal and refresh counts.
+   * Inputs: action ('add' | 'remove') and target loginId string.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls PATCH /api/admin/departments/:id/faculty, reloads modal & department list.
+   */
+  async function updateDepartmentFaculty(action: 'add' | 'remove', loginId: string) {
+    if (!facultyModal || !loginId.trim()) return;
+    setFacultyModal((prev) => (prev ? { ...prev, busy: true, error: '' } : prev));
+    try {
+      await request(`/admin/departments/${facultyModal.department._id}/faculty`, csrf, {
+        method: 'PATCH',
+        body: JSON.stringify({ action, loginId: loginId.trim() }),
+      });
+      await Promise.all([load(), openFacultyManager(facultyModal.department)]);
+      onChanged(action === 'add' ? `Added ${loginId} to ${facultyModal.department.code}.` : `Removed ${loginId} from ${facultyModal.department.code}.`);
+    } catch (cause) {
+      setFacultyModal((prev) =>
+        prev ? { ...prev, busy: false, error: cause instanceof Error ? cause.message : 'Unable to update faculty.' } : prev,
+      );
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1034,7 +1091,17 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
                       </>
                     )}
                   </td>
-                  <td className="tabular-nums">{item.facultyCount ?? '—'}</td>
+                  <td className="tabular-nums">
+                    <span>{item.facultyCount ?? 0} </span>
+                    <button
+                      type="button"
+                      className="table-action"
+                      title="View or manage faculty in this department"
+                      onClick={() => void openFacultyManager(item)}
+                    >
+                      Manage
+                    </button>
+                  </td>
                   <td><StatusBadge status={item.status} /></td>
                   <td>
                     <div style={{ display: 'flex', gap: 6 }}>
@@ -1059,6 +1126,93 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
         </div>
       </SectionBlock>
 
+      {facultyModal && (
+        <DialogModal
+          title={`${facultyModal.department.name} (${facultyModal.department.code}) — Faculty`}
+          onClose={() => { if (!facultyModal.busy) setFacultyModal(null); }}
+        >
+          <div style={{ display: 'grid', gap: 14 }}>
+            {facultyModal.error && <InlineNotice tone="error">{facultyModal.error}</InlineNotice>}
+            <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <FormField label="Add existing faculty to department">
+                  <select
+                    className="input"
+                    value={facultyModal.selectedLoginId}
+                    onChange={(e) => setFacultyModal((prev) => (prev ? { ...prev, selectedLoginId: e.target.value } : prev))}
+                    disabled={facultyModal.candidates.length === 0 || facultyModal.busy}
+                  >
+                    {facultyModal.candidates.length === 0 ? (
+                      <option value="">All active faculty already in this department</option>
+                    ) : (
+                      facultyModal.candidates.map((c) => (
+                        <option key={c._id} value={c.loginId}>
+                          {c.displayName} ({c.loginId})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </FormField>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!facultyModal.selectedLoginId || facultyModal.busy}
+                onClick={() => void updateDepartmentFaculty('add', facultyModal.selectedLoginId)}
+              >
+                {facultyModal.busy ? 'Updating…' : 'Add'}
+              </button>
+            </div>
+
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Login ID</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {facultyModal.members.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} style={{ textAlign: 'center', padding: '16px', color: '#52514B' }}>
+                        No faculty assigned to this department yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    facultyModal.members.map((m) => (
+                      <tr key={m._id}>
+                        <td>
+                          <strong>{m.displayName}</strong>
+                          <div className="muted" style={{ fontSize: 11 }}>{m.email}</div>
+                        </td>
+                        <td className="tabular-nums">{m.loginId}</td>
+                        <td><StatusBadge status={m.status} /></td>
+                        <td>
+                          <button
+                            type="button"
+                            className="table-action"
+                            style={{ color: '#B83232' }}
+                            disabled={facultyModal.busy}
+                            onClick={() => void updateDepartmentFaculty('remove', m.loginId)}
+                          >
+                            Remove
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn" onClick={() => setFacultyModal(null)}>Close</button>
+            </div>
+          </div>
+        </DialogModal>
+      )}
       {modal && (
         <DialogModal title={editing ? 'Edit department' : 'Add department'} onClose={() => setModal(false)}>
           <form onSubmit={save}>

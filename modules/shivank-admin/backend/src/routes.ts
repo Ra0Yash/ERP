@@ -478,6 +478,118 @@ adminRouter.patch('/departments/:id/hod', requireAnyRole('IT_CELL_ADMIN', 'PRINC
   } catch (error) { next(error); }
 });
 
+/**
+ * Purpose: List active faculty currently assigned to a department plus available active faculty candidates to add.
+ * Inputs: Path parameter id (departmentId) and authenticated admin/principal/dean/hod actor.
+ * Outputs: JSON { data: { members, candidates } }.
+ * Side Effects: Read-only MongoDB queries on Department and User.
+ */
+adminRouter.get('/departments/:id/faculty', requireAnyRole(...adminRoles), async (req, res, next) => {
+  try {
+    if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Invalid department ID.' }); return; }
+    const actor = actorFrom(res);
+    const departmentId = req.params.id;
+    const dept = await Department.findOne(scopedDepartmentFilter(actor, departmentId)).select('_id code name').lean();
+    if (!dept) { res.status(404).json({ error: 'Department not found in your authorized scope.' }); return; }
+
+    const deptOid = new mongoose.Types.ObjectId(departmentId);
+    const [members, allFaculty] = await Promise.all([
+      User.find({
+        deletedAt: null,
+        assignments: { $elemMatch: { departmentId: deptOid, role: { $in: ['FACULTY', 'CLASS_MENTOR'] } } },
+      })
+        .select('loginId displayName email status assignments')
+        .sort({ displayName: 1 })
+        .lean(),
+      User.find({
+        status: 'active',
+        deletedAt: null,
+        'assignments.role': { $in: ['FACULTY', 'CLASS_MENTOR'] },
+      })
+        .select('loginId displayName email assignments')
+        .sort({ displayName: 1 })
+        .limit(300)
+        .lean(),
+    ]);
+
+    const memberIds = new Set(members.map((m) => String(m._id)));
+    res.json({
+      data: {
+        department: { _id: String(dept._id), code: dept.code, name: dept.name },
+        members: members.map((m) => ({
+          _id: String(m._id),
+          loginId: m.loginId,
+          displayName: m.displayName,
+          email: m.email ?? '',
+          status: m.status,
+        })),
+        candidates: allFaculty
+          .filter((u) => !memberIds.has(String(u._id)))
+          .map((u) => ({
+            _id: String(u._id),
+            loginId: u.loginId,
+            displayName: u.displayName,
+            email: u.email ?? '',
+          })),
+      },
+    });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Add or remove an existing faculty member from a department (supports multi-department faculty) and refresh the Hierarchy Graph.
+ * Inputs: Path param id (departmentId) and body { action: 'add' | 'remove', loginId }.
+ * Outputs: JSON { data: { departmentId, loginId, action } }.
+ * Side Effects: Updates User.assignments, writes AuditLog, and calls invalidateHierarchyGraph().
+ */
+adminRouter.patch('/departments/:id/faculty', requireAnyRole(...adminRoles), async (req, res, next) => {
+  try {
+    if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Invalid department ID.' }); return; }
+    const payload = z.object({
+      action: z.enum(['add', 'remove']),
+      loginId: z.string().trim().min(1).max(40),
+    }).parse(req.body ?? {});
+
+    const actor = actorFrom(res);
+    const departmentId = req.params.id;
+    const dept = await Department.findOne(scopedDepartmentFilter(actor, departmentId, { status: 'active' })).select('_id code name').lean();
+    if (!dept) { res.status(404).json({ error: 'Department not found in your authorized scope.' }); return; }
+
+    const deptOid = new mongoose.Types.ObjectId(departmentId);
+    const target = await User.findOne({ loginId: payload.loginId.toUpperCase(), deletedAt: null })
+      .select('loginId displayName status assignments')
+      .lean();
+    if (!target) { res.status(404).json({ error: 'No account found with that Login ID.' }); return; }
+
+    if (payload.action === 'add') {
+      if (target.status !== 'active') { res.status(400).json({ error: 'Only active accounts can be added to a department.' }); return; }
+      const alreadyInDept = (target.assignments ?? []).some(
+        (a) => (a.role === 'FACULTY' || a.role === 'CLASS_MENTOR') && String(a.departmentId ?? '') === departmentId,
+      );
+      if (!alreadyInDept) {
+        await User.updateOne(
+          { _id: target._id },
+          { $addToSet: { assignments: { role: 'FACULTY', departmentId: deptOid, permissions: [] } } },
+        );
+      }
+      await audit(actor, 'DEPARTMENT_FACULTY_ADDED', `Added ${target.loginId} to department ${dept.code}.`, departmentId, target.loginId, { departmentId });
+    } else {
+      const remaining = (target.assignments ?? []).filter(
+        (a) => !((a.role === 'FACULTY' || a.role === 'CLASS_MENTOR') && String(a.departmentId ?? '') === departmentId),
+      );
+      if (remaining.length === 0) {
+        res.status(400).json({ error: 'Cannot remove the user’s only department assignment. Add another department first or deactivate the account.' });
+        return;
+      }
+      await User.updateOne({ _id: target._id }, { $set: { assignments: remaining } });
+      await audit(actor, 'DEPARTMENT_FACULTY_REMOVED', `Removed ${target.loginId} from department ${dept.code}.`, departmentId, target.loginId, { departmentId });
+    }
+
+    invalidateHierarchyGraph();
+    res.json({ data: { departmentId, loginId: target.loginId, action: payload.action } });
+  } catch (error) { next(error); }
+});
+
 adminRouter.get('/users', requireAnyRole(...adminRoles, 'CLASS_MENTOR'), async (req, res, next) => {
   try {
     const actor = actorFrom(res); const { limit, page } = paginationSchema.parse(req.query);
