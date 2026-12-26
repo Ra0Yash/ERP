@@ -386,17 +386,75 @@ adminRouter.patch('/departments/:id', requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL
 adminRouter.patch('/departments/:id/hod', requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN'), async (req, res, next) => {
   try {
     if (!idSchema.safeParse(req.params.id).success) { res.status(400).json({ error: 'Invalid department ID.' }); return; }
-    const loginId = z.string().trim().min(1).max(40).parse((req.body ?? {}).loginId);
-    const actor = actorFrom(res); const departmentId = req.params.id;
-    if (!await Department.exists(scopedDepartmentFilter(actor, departmentId, { status: 'active' }))) { res.status(404).json({ error: 'Department not found in your authorized scope.' }); return; }
-    const candidate = await User.findOne({ loginId: loginId.toUpperCase(), status: 'active', deletedAt: null, assignments: { $elemMatch: { role: 'HOD', departmentId } } }).select('displayName loginId').lean();
-    if (!candidate) { res.status(400).json({ error: 'Select an active HOD already assigned to this department.' }); return; }
-    const previous = await Department.findOne({ _id: departmentId, status: 'active', deletedAt: null }).select('hodUserId').lean();
+    const actor = actorFrom(res);
+    const departmentId = req.params.id;
+    if (!await Department.exists(scopedDepartmentFilter(actor, departmentId, { status: 'active' }))) {
+      res.status(404).json({ error: 'Department not found in your authorized scope.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as { loginId?: string | null; action?: string };
+    const isRemove = body.action === 'remove' || body.loginId === null || (typeof body.loginId === 'string' && !body.loginId.trim());
+    const previous = await Department.findOne({ _id: departmentId, status: 'active', deletedAt: null }).select('hodUserId code').lean();
     if (!previous) { res.status(404).json({ error: 'Department not found.' }); return; }
-    const department = await Department.findOneAndUpdate({ _id: departmentId, status: 'active', deletedAt: null }, { $set: { hodUserId: candidate._id } }, { new: true }).lean();
+
+    if (isRemove) {
+      await Department.updateOne({ _id: departmentId }, { $set: { hodUserId: null } });
+      if (previous.hodUserId) {
+        await User.updateOne(
+          { _id: previous.hodUserId },
+          { $pull: { assignments: { role: 'HOD', departmentId: new mongoose.Types.ObjectId(departmentId) } } },
+        ).catch(() => undefined);
+      }
+      await audit(actor, 'DEPARTMENT_HOD_REMOVED', `Removed HOD from department ${previous.code}.`, departmentId, previous.code, { departmentId });
+      res.json({ data: { departmentId, hodName: null, loginId: null } });
+      return;
+    }
+
+    const loginId = z.string().trim().min(1).max(40).parse(body.loginId);
+    const candidate = await User.findOne({
+      loginId: loginId.toUpperCase(),
+      status: 'active',
+      deletedAt: null,
+      'assignments.role': { $in: ['HOD', 'FACULTY', 'CLASS_MENTOR', 'DEAN', 'PRINCIPAL'] },
+    })
+      .select('displayName loginId assignments')
+      .lean();
+    if (!candidate) {
+      res.status(400).json({ error: 'No active HOD or Faculty account found with that Login ID.' });
+      return;
+    }
+
+    const hasHodForDept = (candidate.assignments ?? []).some(
+      (a) => a.role === 'HOD' && String(a.departmentId ?? '') === departmentId,
+    );
+    if (!hasHodForDept) {
+      await User.updateOne(
+        { _id: candidate._id },
+        {
+          $addToSet: {
+            assignments: {
+              role: 'HOD',
+              departmentId: new mongoose.Types.ObjectId(departmentId),
+              permissions: [],
+            },
+          },
+        },
+      );
+    }
+
+    const department = await Department.findOneAndUpdate(
+      { _id: departmentId, status: 'active', deletedAt: null },
+      { $set: { hodUserId: candidate._id } },
+      { new: true },
+    ).lean();
     if (!department) { res.status(404).json({ error: 'Department not found.' }); return; }
-    try { await audit(actor, 'DEPARTMENT_HOD_ASSIGNED', 'Assigned the department HOD.', departmentId, candidate.loginId, { departmentId }); }
-    catch (error) { await Department.updateOne({ _id: departmentId }, { $set: { hodUserId: previous.hodUserId ?? null } }); throw error; }
+    try {
+      await audit(actor, 'DEPARTMENT_HOD_ASSIGNED', `Assigned ${candidate.loginId} as HOD of ${previous.code}.`, departmentId, candidate.loginId, { departmentId });
+    } catch (error) {
+      await Department.updateOne({ _id: departmentId }, { $set: { hodUserId: previous.hodUserId ?? null } });
+      throw error;
+    }
     res.json({ data: { departmentId, hodName: candidate.displayName, loginId: candidate.loginId } });
   } catch (error) { next(error); }
 });
