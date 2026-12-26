@@ -117,13 +117,13 @@ function isExamOnly(actor: PortalActor): boolean {
  */
 function isFacultyOnly(actor: PortalActor): boolean {
   const roles = actor.assignments.map((entry) => entry.role);
-  const hasSuperAdmin = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN'].includes(role));
+  const hasSuperAdmin = roles.some((role) => ['IT_CELL_ADMIN', 'PRINCIPAL'].includes(role));
   return (
     !hasSuperAdmin &&
     !roles.includes('STUDENT') &&
     !roles.includes('PARENT') &&
     !roles.includes('EXAM_ADMIN') &&
-    (roles.includes('FACULTY') || roles.includes('HOD'))
+    (roles.includes('FACULTY') || roles.includes('HOD') || roles.includes('DEAN'))
   );
 }
 

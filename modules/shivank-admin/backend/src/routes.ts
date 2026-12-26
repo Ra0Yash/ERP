@@ -228,13 +228,17 @@ async function delegationRules(): Promise<Record<string, string[]>> {
 }
 async function mayAssign(actor: Actor, role: UserRole, departmentId?: string, classId?: string) {
   const rules = await delegationRules();
-  const grantor = actor.assignments.find((assignment) => rules[assignment.role]?.includes(role));
-  if (!grantor) return false;
-  if (grantor.role === 'CLASS_MENTOR') return role === 'STUDENT' && !!grantor.classId && grantor.classId === classId;
-  if (['DEAN', 'HOD'].includes(grantor.role)) return !!departmentId && grantor.departmentId === departmentId;
-  if (role === 'CLASS_MENTOR' && !classId) return false;
-  if (['DEAN', 'HOD', 'FACULTY'].includes(role) && !departmentId) return false;
-  return true;
+  const grantors = actor.assignments.filter((assignment) => rules[assignment.role]?.includes(role));
+  if (!grantors.length) return false;
+  if (grantors.some((g) => g.role === 'IT_CELL_ADMIN' || g.role === 'PRINCIPAL')) {
+    if (role === 'CLASS_MENTOR' && !classId) return false;
+    if (['DEAN', 'HOD', 'FACULTY'].includes(role) && !departmentId) return false;
+    return true;
+  }
+  if (grantors.some((g) => g.role === 'CLASS_MENTOR' && role === 'STUDENT' && !!g.classId && g.classId === classId)) {
+    return true;
+  }
+  return grantors.some((g) => ['DEAN', 'HOD'].includes(g.role) && !!departmentId && g.departmentId === departmentId);
 }
 async function audit(actor: Actor, action: string, summary: string, targetId?: string, targetLabel?: string, metadata: Record<string, unknown> = {}) {
   await AuditLog.create({ action, actorId: actor.id, actorLabel: actor.loginId, targetId, targetLabel, summary, metadata });
@@ -364,7 +368,126 @@ adminRouter.get('/departments', requireAnyRole(...adminRoles), async (req, res, 
     const hodIds = records.map((record) => record.hodUserId).filter(Boolean);
     const hoods = hodIds.length ? await User.find({ _id: { $in: hodIds }, status: 'active', deletedAt: null }).select('displayName').lean() : [];
     const facultyCounts = ids.length ? await User.aggregate([{ $match: { status: 'active', deletedAt: null } }, { $unwind: '$assignments' }, { $match: { 'assignments.role': 'FACULTY', 'assignments.departmentId': { $in: ids } } }, { $group: { _id: '$assignments.departmentId', count: { $sum: 1 } } }]) : [];
-    res.json({ data: { items: records.map((record) => ({ ...record, _id: String(record._id), hodName: hoods.find((hod) => String(hod._id) === String(record.hodUserId))?.displayName, facultyCount: facultyCounts.find((item) => String(item._id) === String(record._id))?.count ?? 0 })) } });
+    const deanUsers = ids.length
+      ? await User.find({
+          status: 'active',
+          deletedAt: null,
+          assignments: { $elemMatch: { role: 'DEAN', departmentId: { $in: ids } } },
+        })
+          .select('displayName assignments')
+          .lean()
+      : [];
+    res.json({
+      data: {
+        items: records.map((record) => {
+          const rid = String(record._id);
+          const deanNames = deanUsers
+            .filter((u) => (u.assignments ?? []).some((a) => a.role === 'DEAN' && String(a.departmentId ?? '') === rid))
+            .map((u) => u.displayName);
+          return {
+            ...record,
+            _id: rid,
+            hodName: hoods.find((hod) => String(hod._id) === String(record.hodUserId))?.displayName,
+            deanNames,
+            facultyCount: facultyCounts.find((item) => String(item._id) === rid)?.count ?? 0,
+          };
+        }),
+      },
+    });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: List active DEAN users and their currently assigned department IDs for multi-department management.
+ * Inputs: Authenticated IT_CELL_ADMIN or PRINCIPAL session.
+ * Outputs: JSON { data: { items: Array<{ id, loginId, displayName, email, departmentIds }> } }.
+ * Side Effects: Read-only MongoDB query on User.
+ */
+adminRouter.get('/deans', requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL'), async (_req, res, next) => {
+  try {
+    const deans = await User.find({
+      status: 'active',
+      deletedAt: null,
+      'assignments.role': 'DEAN',
+    })
+      .select('_id loginId displayName email assignments')
+      .sort({ displayName: 1 })
+      .lean();
+    res.json({
+      data: {
+        items: deans.map((u) => ({
+          id: String(u._id),
+          loginId: u.loginId,
+          displayName: u.displayName,
+          email: u.email ?? '',
+          departmentIds: (u.assignments ?? [])
+            .filter((a) => a.role === 'DEAN' && a.departmentId)
+            .map((a) => String(a.departmentId)),
+        })),
+      },
+    });
+  } catch (error) { next(error); }
+});
+
+/**
+ * Purpose: Assign or update the list of departments overseen by a DEAN user atomically.
+ * Inputs: Path param userId and JSON body { departmentIds: string[] }.
+ * Outputs: JSON { data: { userId, departmentIds } }.
+ * Side Effects: Replaces only DEAN role entries on User.assignments, invalidates hierarchyGraph, writes AuditLog.
+ */
+adminRouter.patch('/deans/:userId/departments', requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL'), async (req, res, next) => {
+  try {
+    if (!idSchema.safeParse(req.params.userId).success) {
+      res.status(400).json({ error: 'Invalid Dean user ID.' });
+      return;
+    }
+    const actor = actorFrom(res);
+    const input = z.object({
+      departmentIds: z.array(idSchema).max(50),
+    }).strict().parse(req.body ?? {});
+
+    const uniqueDeptIds = Array.from(new Set(input.departmentIds));
+    if (uniqueDeptIds.length > 0) {
+      const validCount = await Department.countDocuments({
+        _id: { $in: uniqueDeptIds.map((id) => new mongoose.Types.ObjectId(id)) },
+        status: 'active',
+        deletedAt: null,
+      });
+      if (validCount !== uniqueDeptIds.length) {
+        res.status(400).json({ error: 'One or more selected departments are invalid or inactive.' });
+        return;
+      }
+    }
+
+    const user = await User.findOne({ _id: req.params.userId, status: 'active', deletedAt: null })
+      .select('_id loginId displayName assignments')
+      .lean();
+    if (!user) { res.status(404).json({ error: 'Active Dean account not found.' }); return; }
+
+    const nonDeanAssignments = (user.assignments ?? []).filter((a) => a.role !== 'DEAN');
+    const deanAssignments = uniqueDeptIds.length > 0
+      ? uniqueDeptIds.map((deptId) => ({
+          role: 'DEAN' as const,
+          departmentId: new mongoose.Types.ObjectId(deptId),
+          permissions: [],
+        }))
+      : [{ role: 'DEAN' as const, permissions: [] }];
+
+    await User.updateOne(
+      { _id: user._id },
+      { $set: { assignments: [...nonDeanAssignments, ...deanAssignments] } },
+    );
+    invalidateHierarchyGraph();
+    await audit(
+      actor,
+      'DEAN_DEPARTMENTS_UPDATED',
+      `Updated Dean ${user.loginId} to oversee ${uniqueDeptIds.length > 0 ? `${uniqueDeptIds.length} department(s)` : 'all departments (Institutional Dean)'}.`,
+      String(user._id),
+      user.loginId,
+      { departmentIds: uniqueDeptIds },
+    );
+
+    res.json({ data: { userId: String(user._id), departmentIds: uniqueDeptIds } });
   } catch (error) { next(error); }
 });
 

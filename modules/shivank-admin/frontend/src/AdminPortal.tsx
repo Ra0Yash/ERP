@@ -53,7 +53,7 @@ type DashboardData = {
   recentActivity: AuditEntry[];
   notifications: Notice[];
 };
-type Department = { _id: string; code: string; name: string; description?: string; status: 'active' | 'inactive'; facultyCount?: number; hodName?: string };
+type Department = { _id: string; code: string; name: string; description?: string; status: 'active' | 'inactive'; facultyCount?: number; hodName?: string; deanNames?: string[] };
 type UserRecord = { _id: string; loginId: string; displayName: string; email?: string; avatarUrl?: string; studentId?: string; isOnline?: boolean; assignments: Assignment[]; status: 'active' | 'inactive'; createdAt: string };
 type AuditEntry = {
   _id: string;
@@ -875,6 +875,59 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<Department | null>(null);
   const [statusFilter, setStatusFilter] = useState('');
+  const [deanModal, setDeanModal] = useState<{
+    deans: Array<{ id: string; loginId: string; displayName: string; email: string; departmentIds: string[] }>;
+    selectedDeanId: string;
+    checkedDeptIds: string[];
+    busy: boolean;
+    error: string;
+  } | null>(null);
+
+  /**
+   * Purpose: Load active DEAN accounts and open the multi-department assignment modal.
+   * Inputs: None.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls GET /api/admin/deans and updates deanModal state.
+   */
+  async function openDeanManager() {
+    setError('');
+    try {
+      const data = await request<{ items: Array<{ id: string; loginId: string; displayName: string; email: string; departmentIds: string[] }> }>('/admin/deans', csrf);
+      const list = Array.isArray(data?.items) ? data.items : [];
+      const first = list[0];
+      setDeanModal({
+        deans: list,
+        selectedDeanId: first?.id ?? '',
+        checkedDeptIds: first ? [...first.departmentIds] : [],
+        busy: false,
+        error: '',
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load Deans.');
+    }
+  }
+
+  /**
+   * Purpose: Save the selected Dean's multi-department oversight list.
+   * Inputs: None (reads deanModal state).
+   * Outputs: Promise<void>.
+   * Side Effects: Calls PATCH /api/admin/deans/:userId/departments and refreshes departments list.
+   */
+  async function saveDeanDepartments() {
+    if (!deanModal?.selectedDeanId) return;
+    setDeanModal((prev) => (prev ? { ...prev, busy: true, error: '' } : prev));
+    try {
+      await request(`/admin/deans/${deanModal.selectedDeanId}/departments`, csrf, {
+        method: 'PATCH',
+        body: JSON.stringify({ departmentIds: deanModal.checkedDeptIds }),
+      });
+      await load();
+      onChanged('Dean department assignments updated.');
+      setDeanModal(null);
+    } catch (cause) {
+      setDeanModal((prev) => (prev ? { ...prev, busy: false, error: cause instanceof Error ? cause.message : 'Could not update Dean departments.' } : prev));
+    }
+  }
   const [facultyModal, setFacultyModal] = useState<{
     department: Department;
     members: Array<{ _id: string; loginId: string; displayName: string; email: string; status: string }>;
@@ -1049,10 +1102,15 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
         title="Departments"
         subtitle="Manage college departments, HOD assignments, and activation status."
         actions={
-          <button type="button" className="btn btn-primary" onClick={() => open()}>
-            <SwissIcon name="plus" size={14} />
-            Add department
-          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="btn" onClick={() => void openDeanManager()}>
+              Manage Deans
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => open()}>
+              <SwissIcon name="plus" size={14} />
+              Add department
+            </button>
+          </div>
         }
       />
       {error && <InlineNotice tone="warning">{error}</InlineNotice>}
@@ -1081,6 +1139,7 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
                 <th>Department</th>
                 <th>Code</th>
                 <th>HOD</th>
+                <th>Dean(s)</th>
                 <th>Faculty</th>
                 <th>Status</th>
                 <th>Actions</th>
@@ -1113,6 +1172,9 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
                         </button>
                       </>
                     )}
+                  </td>
+                  <td>
+                    {Array.isArray(item.deanNames) && item.deanNames.length > 0 ? item.deanNames.join(', ') : <span className="secondary-text">—</span>}
                   </td>
                   <td className="tabular-nums">
                     <span>{item.facultyCount ?? 0} </span>
@@ -1148,6 +1210,75 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
           {!loading && !shown.length && <EmptyState message="No departments match this search." />}
         </div>
       </SectionBlock>
+
+      {deanModal && (
+        <DialogModal
+          title="Manage Multi-Department Deans"
+          onClose={() => { if (!deanModal.busy) setDeanModal(null); }}
+        >
+          <div style={{ display: 'grid', gap: 12 }}>
+            {deanModal.error && <InlineNotice tone="error">{deanModal.error}</InlineNotice>}
+            {deanModal.deans.length === 0 ? (
+              <EmptyState message="No active DEAN accounts found. Create a user with role DEAN first." />
+            ) : (
+              <>
+                <FormField label="Select Dean">
+                  <select
+                    className="input"
+                    value={deanModal.selectedDeanId}
+                    onChange={(e) => {
+                      const next = deanModal.deans.find((d) => d.id === e.target.value);
+                      setDeanModal((prev) =>
+                        prev
+                          ? { ...prev, selectedDeanId: e.target.value, checkedDeptIds: next ? [...next.departmentIds] : [] }
+                          : prev,
+                      );
+                    }}
+                  >
+                    {deanModal.deans.map((d) => (
+                      <option key={d.id} value={d.id}>{d.displayName} ({d.loginId})</option>
+                    ))}
+                  </select>
+                </FormField>
+                <div>
+                  <strong style={{ fontSize: 13, display: 'block', marginBottom: 6 }}>
+                    Assigned Departments ({deanModal.checkedDeptIds.length} selected — leave empty for Institutional Dean)
+                  </strong>
+                  <div style={{ display: 'grid', gap: 6, maxHeight: 200, overflowY: 'auto', padding: 8, border: '1px solid var(--border-grid)' }}>
+                    {items.filter((d) => d.status === 'active').map((dept) => (
+                      <label key={dept._id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={deanModal.checkedDeptIds.includes(dept._id)}
+                          onChange={() =>
+                            setDeanModal((prev) => {
+                              if (!prev) return prev;
+                              const exists = prev.checkedDeptIds.includes(dept._id);
+                              return {
+                                ...prev,
+                                checkedDeptIds: exists
+                                  ? prev.checkedDeptIds.filter((id) => id !== dept._id)
+                                  : [...prev.checkedDeptIds, dept._id],
+                              };
+                            })
+                          }
+                        />
+                        <span><strong>{dept.code}</strong> — {dept.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                  <button type="button" className="btn btn-sm" disabled={deanModal.busy} onClick={() => setDeanModal(null)}>Cancel</button>
+                  <button type="button" className="btn btn-sm btn-primary" disabled={deanModal.busy} onClick={() => void saveDeanDepartments()}>
+                    {deanModal.busy ? 'Saving…' : 'Save Dean Departments'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </DialogModal>
+      )}
 
       {facultyModal && (
         <DialogModal

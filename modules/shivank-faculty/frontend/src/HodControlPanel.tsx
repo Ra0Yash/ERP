@@ -12,7 +12,17 @@ import FacultyRequestsView from '../../../shivank-admin/frontend/src/FacultyRequ
 
 const WorkspaceBuilderPanel = lazy(() => import('./WorkspaceBuilderPanel'));
 
-type Tab = 'courses' | 'timetable' | 'roster' | 'defaulters' | 'requests' | 'builder';
+type Tab = 'departments' | 'courses' | 'timetable' | 'roster' | 'defaulters' | 'requests' | 'builder';
+
+interface DeptSummaryRow {
+  id: string;
+  code: string;
+  name: string;
+  hodName: string | null;
+  hodLoginId: string | null;
+  facultyCount: number;
+  studentCount: number;
+}
 
 interface CourseRow {
   id: string;
@@ -111,10 +121,28 @@ export default function HodControlPanel({
   const [defaulters, setDefaulters] = useState<DefaulterRow[]>([]);
   const [threshold, setThreshold] = useState('75');
 
+  const [depts, setDepts] = useState<DeptSummaryRow[]>([]);
+  const [selectedDeptId, setSelectedDeptId] = useState('');
+
+  const loadDepts = useCallback(async () => {
+    try {
+      const res = await api<{ items?: DeptSummaryRow[] }>('/faculty/hod/departments');
+      setDepts(Array.isArray(res?.items) ? res.items : []);
+    } catch {
+      setDepts([]);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    void loadDepts();
+  }, [loadDepts]);
+
   const loadTab = useCallback(async (target: Tab) => {
     setError('');
     try {
-      if (target === 'courses') {
+      if (target === 'departments') {
+        await loadDepts();
+      } else if (target === 'courses') {
         const res = await api<{ items?: CourseRow[] }>('/faculty/courses');
         setCourses(Array.isArray(res?.items) ? res.items : []);
       } else if (target === 'timetable') {
@@ -125,13 +153,14 @@ export default function HodControlPanel({
         const res = await api<{ items?: StudentRow[] }>(`/faculty/students${qs}`);
         setStudents(Array.isArray(res?.items) ? res.items : []);
       } else if (target === 'defaulters') {
-        const res = await api<{ items?: DefaulterRow[] }>(`/faculty/hod/attendance/defaulters?threshold=${encodeURIComponent(threshold)}`);
+        const deptQs = selectedDeptId ? `&departmentId=${encodeURIComponent(selectedDeptId)}` : '';
+        const res = await api<{ items?: DefaulterRow[] }>(`/faculty/hod/attendance/defaulters?threshold=${encodeURIComponent(threshold)}${deptQs}`);
         setDefaulters(Array.isArray(res?.items) ? res.items : []);
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load department data.');
     }
-  }, [api, studentQuery, threshold]);
+  }, [api, loadDepts, selectedDeptId, studentQuery, threshold]);
 
   useEffect(() => {
     if (tab !== 'requests' && tab !== 'builder') void loadTab(tab);
@@ -152,6 +181,7 @@ export default function HodControlPanel({
           classId: cClassId,
           semester: Number(cSem) || 1,
           facultyName: cFaculty,
+          ...(selectedDeptId ? { departmentId: selectedDeptId } : {}),
         }),
       });
       setCCode('');
@@ -186,6 +216,7 @@ export default function HodControlPanel({
           courseTitle: tTitle,
           facultyName: tFaculty,
           room: tRoom,
+          ...(selectedDeptId ? { departmentId: selectedDeptId } : {}),
         }),
       });
       setTCode('');
@@ -266,6 +297,7 @@ export default function HodControlPanel({
   }
 
   const tabs: Array<{ id: Tab; label: string }> = [
+    ...(depts.length > 1 ? [{ id: 'departments' as Tab, label: `Departments (${depts.length})` }] : []),
     { id: 'courses', label: 'Courses' },
     { id: 'timetable', label: 'Timetable' },
     { id: 'roster', label: 'Roster Editor' },
@@ -277,9 +309,25 @@ export default function HodControlPanel({
   return (
     <>
       <PageHeader
-        eyebrow="HOD FULL AUTHORITY"
+        eyebrow={depts.length > 1 ? 'DEAN / MULTI-DEPARTMENT AUTHORITY' : 'HOD FULL AUTHORITY'}
         title="Department Management"
         subtitle={`Direct control over courses, timetable, student roster, low-attendance alerts, and faculty requests · ${scopeSummary}`}
+        actions={
+          depts.length > 1 ? (
+            <select
+              className="input"
+              aria-label="Active department scope"
+              value={selectedDeptId}
+              onChange={(e) => setSelectedDeptId(e.target.value)}
+              style={{ minWidth: 220 }}
+            >
+              <option value="">All Assigned Departments ({depts.length})</option>
+              {depts.map((d) => (
+                <option key={d.id} value={d.id}>{d.code} — {d.name}</option>
+              ))}
+            </select>
+          ) : undefined
+        }
       />
       {error && <InlineNotice tone="error">{error}</InlineNotice>}
       {notice && <InlineNotice tone="info">{notice}</InlineNotice>}
@@ -296,6 +344,40 @@ export default function HodControlPanel({
           </button>
         ))}
       </div>
+
+      {tab === 'departments' && (
+        <SectionBlock title="Assigned Departments & HODs" caption={`${depts.length} department(s) under your oversight`}>
+          {depts.length === 0 ? (
+            <EmptyState message="No departments assigned yet." />
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead><tr><th>Code</th><th>Department</th><th>Current HOD</th><th>Faculty</th><th>Students</th><th>Action</th></tr></thead>
+                <tbody>
+                  {depts.map((d) => (
+                    <tr key={d.id}>
+                      <td className="tabular-nums"><strong>{d.code}</strong></td>
+                      <td>{d.name}</td>
+                      <td>{d.hodName ? `${d.hodName} (${d.hodLoginId ?? ''})` : 'Not assigned'}</td>
+                      <td className="tabular-nums">{d.facultyCount}</td>
+                      <td className="tabular-nums">{d.studentCount}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="table-action"
+                          onClick={() => { setSelectedDeptId(d.id); setTab('defaulters'); }}
+                        >
+                          Inspect
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SectionBlock>
+      )}
 
       {tab === 'courses' && (
         <SectionBlock title="Department Courses" caption={`${courses.length} active course(s)`}>

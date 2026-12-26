@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import mongoose, { Types } from 'mongoose';
 import { z } from 'zod';
-import { invalidateHierarchyGraph } from '../../../../shared/auth/backend/hierarchyGraph.js';
+import { getHierarchySnapshot, invalidateHierarchyGraph } from '../../../../shared/auth/backend/hierarchyGraph.js';
 import { actorFrom } from '../../../../shared/auth/backend/sessionAuth.js';
 import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
+import { Department } from '../../../shivank-admin/database/models/Department.js';
 import { User } from '../../../shivank-admin/database/models/User.js';
 import { AttendanceRecord } from '../../../dev-student/database/models/AttendanceRecord.js';
 import { CourseOffering } from '../../../dev-student/database/models/CourseOffering.js';
@@ -40,7 +41,56 @@ function deptObjectIds(manifest: { departmentIds: string[] }): Types.ObjectId[] 
 }
 
 /**
- * Purpose: Create a new CourseOffering inside the HOD's assigned department.
+ * Purpose: List departments authorized for the current HOD/Dean/Principal/Admin with O(1) hierarchy graph counts.
+ * Inputs: Authenticated session.
+ * Outputs: JSON { data: { items: Array<{ id, code, name, hodName, hodLoginId, facultyCount, studentCount }> } }.
+ * Side Effects: Read-only MongoDB query + cached hierarchyGraph read.
+ */
+hodManagementRouter.get('/departments', async (_req, res, next) => {
+  try {
+    const actor = actorFrom(res);
+    const { manifest } = await requireFacultyContext(actor);
+    assertHodAuthority(actor, manifest);
+
+    const snapshot = await getHierarchySnapshot();
+    const filter: Record<string, unknown> = { status: 'active', deletedAt: null };
+    if (!isCollegeWideActor(actor)) {
+      const ids = deptObjectIds(manifest);
+      if (!ids.length) { res.json({ data: { items: [] } }); return; }
+      filter._id = { $in: ids };
+    }
+    const depts = await Department.find(filter).select('_id code name hodUserId').sort({ name: 1 }).lean();
+    const hodIds = depts.map((d) => d.hodUserId).filter(Boolean);
+    const hodUsers = hodIds.length
+      ? await User.find({ _id: { $in: hodIds } }).select('_id displayName loginId').lean()
+      : [];
+    const hodMap = new Map(hodUsers.map((u) => [String(u._id), u]));
+
+    res.json({
+      data: {
+        items: depts.map((d) => {
+          const did = String(d._id);
+          const hod = d.hodUserId ? hodMap.get(String(d.hodUserId)) : undefined;
+          return {
+            id: did,
+            code: d.code,
+            name: d.name,
+            hodName: hod?.displayName ?? null,
+            hodLoginId: hod?.loginId ?? null,
+            facultyCount: snapshot.deptToFaculty.get(did)?.size ?? 0,
+            studentCount: snapshot.deptToStudents.get(did)?.size ?? 0,
+          };
+        }),
+      },
+    });
+  } catch (error) {
+    if (error instanceof FacultyServiceError) { res.status(error.statusCode).json({ error: error.message }); return; }
+    next(error);
+  }
+});
+
+/**
+ * Purpose: Create a new CourseOffering inside the HOD's or Dean's assigned department.
  * Inputs: JSON body { courseCode, title, credits, classId, semester, facultyName, departmentId?, syllabusUrl? }.
  * Outputs: 201 JSON with created course summary.
  * Side Effects: Inserts CourseOffering, invalidates hierarchyGraph, logs AuditLog.
@@ -118,8 +168,20 @@ hodManagementRouter.post('/timetable', async (req, res, next) => {
       courseTitle: z.string().trim().min(2).max(160),
       facultyName: z.string().trim().min(2).max(120),
       room: z.string().trim().min(1).max(40),
+      departmentId: z.string().regex(/^[a-f\d]{24}$/i).optional(),
       slotType: z.enum(['lecture', 'lab', 'tutorial']).optional().default('lecture'),
     }).strict().parse(req.body ?? {});
+
+    // Verify department scope via explicit departmentId or matching CourseOffering.
+    const matchedCourse = await CourseOffering.findOne({
+      courseCode: input.courseCode.toUpperCase(),
+      deletedAt: null,
+    }).select('departmentId').lean();
+    const resolvedDeptId = input.departmentId ?? (matchedCourse?.departmentId ? String(matchedCourse.departmentId) : manifest.departmentIds[0]);
+    if (!isCollegeWideActor(actor) && (!resolvedDeptId || !manifest.departmentIds.includes(resolvedDeptId))) {
+      res.status(403).json({ error: 'You can only add timetable slots for your assigned department(s).' });
+      return;
+    }
 
     const slot = await TimetableSlot.create({
       classId: input.classId.toUpperCase(),
@@ -165,6 +227,18 @@ hodManagementRouter.delete('/timetable/:id', async (req, res, next) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       res.status(400).json({ error: 'Invalid timetable slot ID.' });
       return;
+    }
+    const existingSlot = await TimetableSlot.findOne({ _id: req.params.id, deletedAt: null }).lean();
+    if (!existingSlot) { res.status(404).json({ error: 'Timetable slot not found.' }); return; }
+    if (!isCollegeWideActor(actor)) {
+      const matchedCourse = await CourseOffering.findOne({
+        courseCode: existingSlot.courseCode,
+        deletedAt: null,
+      }).select('departmentId').lean();
+      if (matchedCourse?.departmentId && !manifest.departmentIds.includes(String(matchedCourse.departmentId))) {
+        res.status(403).json({ error: 'You cannot remove a timetable slot from another department.' });
+        return;
+      }
     }
     const updated = await TimetableSlot.findOneAndUpdate(
       { _id: req.params.id, deletedAt: null },
@@ -267,8 +341,17 @@ hodManagementRouter.get('/attendance/defaulters', async (req, res, next) => {
     assertHodAuthority(actor, manifest);
 
     const threshold = Math.min(100, Math.max(10, Number(req.query.threshold ?? 75) || 75));
+    const filterDeptId = typeof req.query.departmentId === 'string' && mongoose.isValidObjectId(req.query.departmentId)
+      ? req.query.departmentId
+      : null;
+    if (filterDeptId && !isCollegeWideActor(actor) && !manifest.departmentIds.includes(filterDeptId)) {
+      res.status(403).json({ error: 'Department is outside your assigned scope.' });
+      return;
+    }
     const studentQuery: Record<string, unknown> = { status: 'active', deletedAt: null };
-    if (!isCollegeWideActor(actor)) {
+    if (filterDeptId) {
+      studentQuery.departmentId = new Types.ObjectId(filterDeptId);
+    } else if (!isCollegeWideActor(actor)) {
       const deptIds = deptObjectIds(manifest);
       if (!deptIds.length) { res.json({ data: { items: [], threshold } }); return; }
       studentQuery.departmentId = { $in: deptIds };
