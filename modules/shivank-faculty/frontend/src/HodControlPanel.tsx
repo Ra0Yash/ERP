@@ -115,18 +115,18 @@ export default function HodControlPanel({
     setError('');
     try {
       if (target === 'courses') {
-        const res = await api<{ items: CourseRow[] }>('/faculty/courses');
-        setCourses(res.items);
+        const res = await api<{ items?: CourseRow[] }>('/faculty/courses');
+        setCourses(Array.isArray(res?.items) ? res.items : []);
       } else if (target === 'timetable') {
-        const res = await api<{ items: TimetableRow[] }>('/faculty/timetable');
-        setSlots(res.items);
+        const res = await api<{ items?: TimetableRow[] }>('/faculty/timetable');
+        setSlots(Array.isArray(res?.items) ? res.items : []);
       } else if (target === 'roster') {
         const qs = studentQuery.trim() ? `?q=${encodeURIComponent(studentQuery.trim())}` : '';
-        const res = await api<StudentRow[]>(`/faculty/students${qs}`);
-        setStudents(res);
+        const res = await api<{ items?: StudentRow[] }>(`/faculty/students${qs}`);
+        setStudents(Array.isArray(res?.items) ? res.items : []);
       } else if (target === 'defaulters') {
-        const res = await api<{ items: DefaulterRow[] }>(`/faculty/hod/attendance/defaulters?threshold=${encodeURIComponent(threshold)}`);
-        setDefaulters(res.items);
+        const res = await api<{ items?: DefaulterRow[] }>(`/faculty/hod/attendance/defaulters?threshold=${encodeURIComponent(threshold)}`);
+        setDefaulters(Array.isArray(res?.items) ? res.items : []);
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load department data.');
