@@ -373,18 +373,42 @@ export async function getFacultyDashboard(actor: Actor, manifest: WorkspaceManif
  * Outputs: Integer count of users.
  * Side Effects: Queries User collection.
  */
+/**
+ * Purpose: Return faculty-portal roles strictly below the actor's hierarchy rank (enforces Admin/Principal > Dean > HOD > Faculty).
+ * Inputs: Actor's highest role rank.
+ * Outputs: Array of subordinate role strings eligible for directory inspection.
+ * Side Effects: None.
+ */
+function resolveVisibleSubordinateRoles(actorRank: number): string[] {
+  return FACULTY_PORTAL_ROLES.filter((role) => (ROLE_HIERARCHY_RANK[role] ?? 0) < actorRank);
+}
+
 async function countScopedDirectoryUsers(actor: Actor, manifest: WorkspaceManifest): Promise<number> {
+  const allowedRoles = resolveVisibleSubordinateRoles(manifest.hierarchyRank);
+  if (!allowedRoles.length) return 0;
   const filter: Record<string, unknown> = {
+    _id: { $ne: actor.id },
     status: 'active',
     deletedAt: null,
-    'assignments.role': { $in: FACULTY_PORTAL_ROLES },
+    'assignments.role': { $in: allowedRoles },
   };
   if (!isCollegeWideActor(actor)) {
     const deptIds = toObjectIds(manifest.departmentIds);
     if (!deptIds.length) return 0;
     filter['assignments.departmentId'] = { $in: deptIds };
   }
-  return User.countDocuments(filter);
+  const users = await User.find(filter).select('assignments').lean();
+  return users.filter((u) => {
+    const role = resolveHighestFacultyRole(
+      u.assignments.map((a) => ({
+        role: a.role,
+        departmentId: a.departmentId ? String(a.departmentId) : undefined,
+        classId: a.classId ?? undefined,
+        permissions: a.permissions,
+      })),
+    );
+    return role ? (ROLE_HIERARCHY_RANK[role] ?? 0) < manifest.hierarchyRank : false;
+  }).length;
 }
 
 /**
@@ -797,10 +821,14 @@ export async function listFacultyDirectory(actor: Actor, manifest: WorkspaceMani
     throw new FacultyServiceError(403, 'Directory access is disabled for your role.');
   }
 
+  const allowedRoles = resolveVisibleSubordinateRoles(manifest.hierarchyRank);
+  if (!allowedRoles.length) return [];
+
   const filter: Record<string, unknown> = {
+    _id: { $ne: actor.id },
     status: 'active',
     deletedAt: null,
-    'assignments.role': { $in: FACULTY_PORTAL_ROLES },
+    'assignments.role': { $in: allowedRoles },
   };
   if (!isCollegeWideActor(actor)) {
     const deptIds = toObjectIds(manifest.departmentIds);
@@ -822,29 +850,31 @@ export async function listFacultyDirectory(actor: Actor, manifest: WorkspaceMani
   ]);
   const deptMap = new Map(departments.map((d) => [String(d._id), d]));
 
-  return users.map((u) => {
-    const role = resolveHighestFacultyRole(
-      u.assignments.map((a) => ({
-        role: a.role,
-        departmentId: a.departmentId ? String(a.departmentId) : undefined,
-        classId: a.classId ?? undefined,
-        permissions: a.permissions,
-      })),
-    ) ?? 'STAFF';
-    const primaryDept = u.assignments.find((a) => a.departmentId)?.departmentId;
-    const dept = primaryDept ? deptMap.get(String(primaryDept)) : undefined;
-    return {
-      id: String(u._id),
-      loginId: u.loginId,
-      displayName: u.displayName,
-      email: u.email ?? '',
-      role,
-      rank: ROLE_HIERARCHY_RANK[role],
-      departmentCode: dept?.code ?? '',
-      departmentName: dept?.name ?? '',
-      classIds: extractClassIds(u.assignments.map((a) => ({ role: a.role, classId: a.classId ?? undefined }))),
-    };
-  });
+  return users
+    .map((u) => {
+      const role = resolveHighestFacultyRole(
+        u.assignments.map((a) => ({
+          role: a.role,
+          departmentId: a.departmentId ? String(a.departmentId) : undefined,
+          classId: a.classId ?? undefined,
+          permissions: a.permissions,
+        })),
+      ) ?? 'STAFF';
+      const primaryDept = u.assignments.find((a) => a.departmentId)?.departmentId;
+      const dept = primaryDept ? deptMap.get(String(primaryDept)) : undefined;
+      return {
+        id: String(u._id),
+        loginId: u.loginId,
+        displayName: u.displayName,
+        email: u.email ?? '',
+        role,
+        rank: ROLE_HIERARCHY_RANK[role],
+        departmentCode: dept?.code ?? '',
+        departmentName: dept?.name ?? '',
+        classIds: extractClassIds(u.assignments.map((a) => ({ role: a.role, classId: a.classId ?? undefined }))),
+      };
+    })
+    .filter((entry) => entry.rank < manifest.hierarchyRank);
 }
 
 /**
