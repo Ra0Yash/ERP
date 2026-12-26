@@ -409,10 +409,16 @@ adminRouter.patch('/departments/:id/hod', requireAnyRole('IT_CELL_ADMIN', 'PRINC
     if (isRemove) {
       await Department.updateOne({ _id: departmentId }, { $set: { hodUserId: null } });
       if (previous.hodUserId) {
-        await User.updateOne(
-          { _id: previous.hodUserId },
-          { $pull: { assignments: { role: 'HOD', departmentId: new mongoose.Types.ObjectId(departmentId) } } },
-        ).catch(() => undefined);
+        const prevUser = await User.findById(previous.hodUserId).select('assignments').lean();
+        const remaining = (prevUser?.assignments ?? []).filter(
+          (a) => !(a.role === 'HOD' && String(a.departmentId ?? '') === departmentId),
+        );
+        // Never leave a user with an empty assignments[] array — keep them as FACULTY in that department.
+        const nextAssignments =
+          remaining.length > 0
+            ? remaining
+            : [{ role: 'FACULTY', departmentId: new mongoose.Types.ObjectId(departmentId), permissions: [] }];
+        await User.updateOne({ _id: previous.hodUserId }, { $set: { assignments: nextAssignments } });
       }
       await audit(actor, 'DEPARTMENT_HOD_REMOVED', `Removed HOD from department ${previous.code}.`, departmentId, previous.code, { departmentId });
       invalidateHierarchyGraph();
@@ -425,7 +431,10 @@ adminRouter.patch('/departments/:id/hod', requireAnyRole('IT_CELL_ADMIN', 'PRINC
       loginId: loginId.toUpperCase(),
       status: 'active',
       deletedAt: null,
-      'assignments.role': { $in: ['HOD', 'FACULTY', 'CLASS_MENTOR', 'DEAN', 'PRINCIPAL'] },
+      $or: [
+        { assignments: { $size: 0 } },
+        { 'assignments.role': { $in: ['HOD', 'FACULTY', 'CLASS_MENTOR', 'DEAN', 'PRINCIPAL'] } },
+      ],
     })
       .select('displayName loginId assignments')
       .lean();
