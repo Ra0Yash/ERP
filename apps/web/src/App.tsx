@@ -22,7 +22,7 @@ const ExamPortal = lazy(portalLoaders.exam);
 const CommunicationPortal = lazy(portalLoaders.comm);
 
 type PortalMode = 'admin' | 'faculty' | 'student' | 'library' | 'parent' | 'exam' | 'finance' | 'comm';
-const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'HOD', 'CLASS_MENTOR']);
+const ADMIN_ROLES = new Set(['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN', 'CLASS_MENTOR']);
 
 /**
  * Purpose: Resolve explicit portal selection from browser pathname or URL hash.
@@ -89,7 +89,7 @@ export default function App() {
             if (userRoles.includes('EXAM_ADMIN')) setPortal('exam');
             else if (userRoles.includes('STUDENT')) setPortal('student');
             else if (userRoles.includes('PARENT')) setPortal('parent');
-            else if (userRoles.includes('FACULTY')) setPortal('faculty');
+            else if (userRoles.includes('HOD') || userRoles.includes('FACULTY')) setPortal('faculty');
             else setPortal('library');
           }
         })
