@@ -30,6 +30,7 @@ import { ParentNotification } from '../../../shivank-parent/database/models/Pare
 import { computeAgeHours } from './incidentHelpers.js';
 import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
 import { invalidateHierarchyGraph } from '../../../../shared/auth/backend/hierarchyGraph.js';
+import { superAdminDataRouter } from './superAdminDataRoutes.js';
 import {
   adminRequestHasValidCsrf,
   buildDefaultAcademicWindow,
@@ -44,6 +45,7 @@ import {
 } from './securityPolicy.js';
 
 export const adminRouter = Router();
+adminRouter.use('/data', superAdminDataRouter);
 
 /**
  * Purpose: Generate a 6-character alphanumeric password for newly created or reset user accounts.
