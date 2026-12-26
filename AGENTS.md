@@ -46,3 +46,10 @@
   - Keep post-login route guards aligned with each role's owning portal.
 - **No silent white screens:** Keep `PortalErrorBoundary` and stale-chunk auto-reload active, and always surface exact user-safe API error messages with HTTP status and `[Ref: requestId]` (never raw stack traces).
 - **Merge checklist:** Before approving or merging any PR, confirm: clean diff with no unintended files/duplication, zero conflict markers, passing build + tests, no hardcoded secrets/credentials, and no duplicate branches left behind.
+
+## Lean Code & Ponytail Standard (Mandatory)
+
+- **Always use `ponytail` mode (`full` default)** on every coding, bugfix, refactoring, and review task unless explicitly told otherwise.
+- **Smallest complete change:** Write the minimum code that fully solves the task. Reuse existing helpers, shared UI primitives, and installed dependencies — never add abstractions, wrappers, options, or "for later" code nobody asked for.
+- **Deletion beats addition:** Remove dead code, unused imports, redundant helpers, and unnecessary lines while keeping every trust-boundary check, Zod validation, CSRF guard, auth scope check, error handler, and AuditLog intact.
+- **Debug before merging:** Never ship or merge without running `npm run build` and the relevant module tests (`test:admin`, `test:parent`, `test:faculty`, `test:exam`, `test:comm`, `test:finance`).
