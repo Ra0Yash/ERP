@@ -567,21 +567,23 @@ adminRouter.patch('/departments/:id/faculty', requireAnyRole(...adminRoles), asy
         (a) => (a.role === 'FACULTY' || a.role === 'CLASS_MENTOR') && String(a.departmentId ?? '') === departmentId,
       );
       if (!alreadyInDept) {
-        await User.updateOne(
-          { _id: target._id },
-          { $addToSet: { assignments: { role: 'FACULTY', departmentId: deptOid, permissions: [] } } },
+        const cleaned = (target.assignments ?? []).filter(
+          (a) => !((a.role === 'FACULTY' || a.role === 'CLASS_MENTOR') && !a.departmentId),
         );
+        const nextAssignments = [...cleaned, { role: 'FACULTY', departmentId: deptOid, permissions: [] }];
+        await User.updateOne({ _id: target._id }, { $set: { assignments: nextAssignments } });
       }
       await audit(actor, 'DEPARTMENT_FACULTY_ADDED', `Added ${target.loginId} to department ${dept.code}.`, departmentId, target.loginId, { departmentId });
     } else {
       const remaining = (target.assignments ?? []).filter(
         (a) => !((a.role === 'FACULTY' || a.role === 'CLASS_MENTOR') && String(a.departmentId ?? '') === departmentId),
       );
-      if (remaining.length === 0) {
-        res.status(400).json({ error: 'Cannot remove the user’s only department assignment. Add another department first or deactivate the account.' });
-        return;
-      }
-      await User.updateOne({ _id: target._id }, { $set: { assignments: remaining } });
+      // Never leave a user role-less — keep them as unassigned FACULTY so Admin can immediately add them to any other department.
+      const nextAssignments =
+        remaining.length > 0
+          ? remaining
+          : [{ role: 'FACULTY', permissions: [] }];
+      await User.updateOne({ _id: target._id }, { $set: { assignments: nextAssignments } });
       await audit(actor, 'DEPARTMENT_FACULTY_REMOVED', `Removed ${target.loginId} from department ${dept.code}.`, departmentId, target.loginId, { departmentId });
     }
 
