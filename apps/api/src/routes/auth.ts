@@ -243,7 +243,7 @@ authRouter.post('/update-notification-channel', requireAuthenticated, async (req
     const account = await User.findByIdAndUpdate(
       actor.id,
       { $set: { preferredNotificationChannel: input.channel } },
-      { new: true },
+      { new: true, runValidators: true },
     ).select('preferredNotificationChannel').lean();
     if (!account) {
       res.status(404).json({ error: 'Account not found.' });
@@ -291,7 +291,7 @@ authRouter.post('/forgot/request', (req, res, next) => {
     };
 
     if (isPhoneChannel) {
-      const phoneRegex = new RegExp(`${last10}$`);
+      const phoneRegex = new RegExp(`${last10.split('').join('[\\s-]*')}$`);
       account = await User.findOne({
         'staffDetails.phone': { $regex: phoneRegex },
         status: 'active',
@@ -356,7 +356,7 @@ authRouter.post('/forgot/request', (req, res, next) => {
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
     const lookupKey = isPhoneChannel ? `phone:${last10}` : rawEmail;
     await PasswordResetCode.deleteMany({ userId: account._id, usedAt: null });
-    await PasswordResetCode.create({
+    const createdOtp = await PasswordResetCode.create({
       userId: account._id,
       email: lookupKey,
       codeHash,
@@ -385,6 +385,7 @@ authRouter.post('/forgot/request', (req, res, next) => {
 
     const primaryResult = dispatch[0];
     if (!primaryResult || primaryResult.status !== 'SENT') {
+      await PasswordResetCode.deleteOne({ _id: createdOtp._id }).catch(() => undefined);
       const channelLabel = (primaryResult?.channel ?? input.channel).toUpperCase();
       const statusCode = primaryResult?.status === 'NOT_CONFIGURED' ? 503 : 502;
       const altHint = input.channel === 'email' ? 'WhatsApp/SMS' : 'Email';
@@ -470,6 +471,7 @@ authRouter.post('/forgot/reset', (req, res, next) => {
       account.passwordHash = await bcrypt.hash(input.newPassword, 12);
       account.mustChangePassword = false;
       await account.save();
+      await deleteUserSessions(String(account._id));
       passwordUpdated = true;
     }
 

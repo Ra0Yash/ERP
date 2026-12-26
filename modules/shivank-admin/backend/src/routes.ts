@@ -510,6 +510,7 @@ adminRouter.patch('/departments/:id', requireAnyRole('IT_CELL_ADMIN', 'PRINCIPAL
     if (patch.status && !inRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL')) { res.status(403).json({ error: 'Only college-level administrators can change department status.' }); return; }
     const record = await Department.findOneAndUpdate({ _id: id, deletedAt: null }, { $set: patch }, { new: true, runValidators: true }).lean();
     if (!record) { res.status(404).json({ error: 'Department not found.' }); return; }
+    invalidateHierarchyGraph();
     if (patch.status) await audit(actor, patch.status === 'inactive' ? 'DEPARTMENT_DEACTIVATED' : 'DEPARTMENT_ACTIVATED', `${patch.status === 'active' ? 'Activated' : 'Deactivated'} department ${record.code}.`, String(record._id), record.code, { status: patch.status });
     else await audit(actor, 'DEPARTMENT_UPDATED', `Updated department ${record.code}.`, String(record._id), record.code);
     res.json({ data: record });
@@ -534,16 +535,21 @@ adminRouter.patch('/departments/:id/hod', requireAnyRole('IT_CELL_ADMIN', 'PRINC
     if (isRemove) {
       await Department.updateOne({ _id: departmentId }, { $set: { hodUserId: null } });
       if (previous.hodUserId) {
-        const prevUser = await User.findById(previous.hodUserId).select('assignments').lean();
-        const remaining = (prevUser?.assignments ?? []).filter(
-          (a) => !(a.role === 'HOD' && String(a.departmentId ?? '') === departmentId),
-        );
-        // Never leave a user with an empty assignments[] array — keep them as FACULTY in that department.
-        const nextAssignments =
-          remaining.length > 0
-            ? remaining
-            : [{ role: 'FACULTY', departmentId: new mongoose.Types.ObjectId(departmentId), permissions: [] }];
-        await User.updateOne({ _id: previous.hodUserId }, { $set: { assignments: nextAssignments } });
+        try {
+          const prevUser = await User.findById(previous.hodUserId).select('assignments').lean();
+          const remaining = (prevUser?.assignments ?? []).filter(
+            (a) => !(a.role === 'HOD' && String(a.departmentId ?? '') === departmentId),
+          );
+          // Never leave a user with an empty assignments[] array — keep them as FACULTY in that department.
+          const nextAssignments =
+            remaining.length > 0
+              ? remaining
+              : [{ role: 'FACULTY', departmentId: new mongoose.Types.ObjectId(departmentId), permissions: [] }];
+          await User.updateOne({ _id: previous.hodUserId }, { $set: { assignments: nextAssignments } });
+        } catch (err) {
+          await Department.updateOne({ _id: departmentId }, { $set: { hodUserId: previous.hodUserId } });
+          throw err;
+        }
       }
       await audit(actor, 'DEPARTMENT_HOD_REMOVED', `Removed HOD from department ${previous.code}.`, departmentId, previous.code, { departmentId });
       invalidateHierarchyGraph();
@@ -552,19 +558,30 @@ adminRouter.patch('/departments/:id/hod', requireAnyRole('IT_CELL_ADMIN', 'PRINC
     }
 
     const loginId = z.string().trim().min(1).max(40).parse(body.loginId);
+    const isCollegeWide = inRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL');
     const candidate = await User.findOne({
       loginId: loginId.toUpperCase(),
       status: 'active',
       deletedAt: null,
       $or: [
         { assignments: { $size: 0 } },
-        { 'assignments.role': { $in: ['HOD', 'FACULTY', 'CLASS_MENTOR', 'DEAN', 'PRINCIPAL'] } },
+        {
+          'assignments.role': {
+            $in: isCollegeWide
+              ? ['HOD', 'FACULTY', 'CLASS_MENTOR', 'DEAN', 'PRINCIPAL']
+              : ['HOD', 'FACULTY', 'CLASS_MENTOR'],
+          },
+        },
       ],
     })
       .select('displayName loginId assignments')
       .lean();
     if (!candidate) {
       res.status(400).json({ error: 'No active HOD or Faculty account found with that Login ID.' });
+      return;
+    }
+    if (!isCollegeWide && (candidate.assignments ?? []).some((a) => ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN'].includes(a.role))) {
+      res.status(403).json({ error: 'Only IT Cell Admin or Principal can assign executive accounts as HOD.' });
       return;
     }
 
@@ -697,11 +714,27 @@ adminRouter.patch('/departments/:id/faculty', requireAnyRole(...adminRoles), asy
       .lean();
     if (!target) { res.status(404).json({ error: 'No account found with that Login ID.' }); return; }
 
+    const isCollegeWide = inRole(actor, 'IT_CELL_ADMIN', 'PRINCIPAL');
+    const targetHasProtectedRole = (target.assignments ?? []).some((a) =>
+      ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN'].includes(a.role),
+    );
+    if (targetHasProtectedRole && !isCollegeWide) {
+      res.status(403).json({ error: 'Only IT Cell Admin or Principal can reassign executive accounts.' });
+      return;
+    }
+
     if (payload.action === 'add') {
       if (target.status !== 'active') { res.status(400).json({ error: 'Only active accounts can be added to a department.' }); return; }
       const previousFacultyDept = (target.assignments ?? []).find(
         (a) => (a.role === 'FACULTY' || a.role === 'CLASS_MENTOR') && a.departmentId && String(a.departmentId) !== departmentId,
       );
+      if (previousFacultyDept && !isCollegeWide) {
+        const actorDepts = departmentScopes(actor);
+        if (!actorDepts.includes(String(previousFacultyDept.departmentId))) {
+          res.status(403).json({ error: 'You cannot move a faculty member out of another department outside your scope.' });
+          return;
+        }
+      }
       // Enforce strictly ONE department per faculty: replace all previous FACULTY/CLASS_MENTOR entries with the new department.
       const nonFacultyAssignments = (target.assignments ?? []).filter(
         (a) => a.role !== 'FACULTY' && a.role !== 'CLASS_MENTOR',
@@ -2214,12 +2247,13 @@ adminRouter.post('/system/restore', requireAnyRole('IT_CELL_ADMIN'), async (req,
       const updated = await User.findOneAndUpdate(
         { _id: input.id, deletedAt: { $ne: null } },
         { $set: { deletedAt: null, deletedBy: null, deletionReason: null, status: 'active' } },
-        { new: true },
+        { new: true, runValidators: true },
       ).select('loginId displayName').lean();
       if (!updated) {
         res.status(404).json({ error: 'Deleted user account not found.' });
         return;
       }
+      invalidateHierarchyGraph();
       await audit(
         actor,
         'RECORD_RESTORED',
@@ -2235,12 +2269,13 @@ adminRouter.post('/system/restore', requireAnyRole('IT_CELL_ADMIN'), async (req,
     const updated = await Department.findOneAndUpdate(
       { _id: input.id, deletedAt: { $ne: null } },
       { $set: { deletedAt: null, deletedBy: null, status: 'active' } },
-      { new: true },
+      { new: true, runValidators: true },
     ).select('code name').lean();
     if (!updated) {
       res.status(404).json({ error: 'Deleted department not found.' });
       return;
     }
+    invalidateHierarchyGraph();
     await audit(
       actor,
       'RECORD_RESTORED',
