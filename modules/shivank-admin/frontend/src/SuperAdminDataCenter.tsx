@@ -7,7 +7,36 @@ import {
   StatusBadge,
 } from '../../../../shared/components/src';
 
-type Tab = 'student' | 'faculty' | 'finance' | 'groups';
+type Tab = 'student' | 'faculty' | 'exams' | 'finance' | 'library' | 'groups';
+
+interface ExamResultRow {
+  id: string;
+  studentId: string;
+  rollNumber: string;
+  studentName: string;
+  classId: string;
+  semester: number;
+  academicYear: string;
+  totalObtained: number;
+  totalMax: number;
+  percentage: number;
+  sgpa: number;
+  resultStatus: string;
+  isPublished: boolean;
+}
+
+interface LibraryIssueRow {
+  id: string;
+  issueCode: string;
+  borrowerLoginId: string;
+  borrowerStudentId: string;
+  status: string;
+  fineAmount: number;
+  fineStatus: string;
+  overdueDays: number;
+  dueAt: string;
+  returnedAt: string | null;
+}
 
 interface StudentSnapshot {
   profile: {
@@ -130,6 +159,8 @@ export default function SuperAdminDataCenter({
   const [facultyRows, setFacultyRows] = useState<FacultyRow[]>([]);
   const [invoiceRows, setInvoiceRows] = useState<InvoiceRow[]>([]);
   const [groupRows, setGroupRows] = useState<CommGroupRow[]>([]);
+  const [examRows, setExamRows] = useState<ExamResultRow[]>([]);
+  const [libraryRows, setLibraryRows] = useState<LibraryIssueRow[]>([]);
   const [addMemberLogin, setAddMemberLogin] = useState<Record<string, string>>({});
 
   async function runSearch(event?: FormEvent, overrideTab?: Tab) {
@@ -141,19 +172,61 @@ export default function SuperAdminDataCenter({
       const qs = `?q=${encodeURIComponent(query.trim())}`;
       if (active === 'student') {
         const res = await dataFetch<{ selected: StudentSnapshot | null }>(`/student${qs}`, csrf);
-        setStudentData(res.selected);
+        setStudentData(res?.selected ?? null);
       } else if (active === 'faculty') {
-        const res = await dataFetch<{ items: FacultyRow[] }>(`/faculty${qs}`, csrf);
-        setFacultyRows(res.items);
+        const res = await dataFetch<{ items?: FacultyRow[] }>(`/faculty${qs}`, csrf);
+        setFacultyRows(Array.isArray(res?.items) ? res.items : []);
+      } else if (active === 'exams') {
+        const res = await dataFetch<{ items?: ExamResultRow[] }>(`/exams${qs}`, csrf);
+        setExamRows(Array.isArray(res?.items) ? res.items : []);
       } else if (active === 'finance') {
-        const res = await dataFetch<{ items: InvoiceRow[] }>(`/finance/invoices${qs}`, csrf);
-        setInvoiceRows(res.items);
+        const res = await dataFetch<{ items?: InvoiceRow[] }>(`/finance/invoices${qs}`, csrf);
+        setInvoiceRows(Array.isArray(res?.items) ? res.items : []);
+      } else if (active === 'library') {
+        const res = await dataFetch<{ items?: LibraryIssueRow[] }>(`/library${qs}`, csrf);
+        setLibraryRows(Array.isArray(res?.items) ? res.items : []);
       } else {
-        const res = await dataFetch<{ items: CommGroupRow[] }>(`/comm/groups${qs}`, csrf);
-        setGroupRows(res.items);
+        const res = await dataFetch<{ items?: CommGroupRow[] }>(`/comm/groups${qs}`, csrf);
+        setGroupRows(Array.isArray(res?.items) ? res.items : []);
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to fetch records.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleExamTogglePublish(row: ExamResultRow) {
+    const reason = window.prompt(`Reason to ${row.isPublished ? 'unpublish' : 'publish'} result for ${row.studentId}:`);
+    if (!reason?.trim()) return;
+    setBusy(true);
+    try {
+      await dataFetch(`/exams/results/${row.id}`, csrf, {
+        method: 'PATCH',
+        body: JSON.stringify({ isPublished: !row.isPublished, reason: reason.trim() }),
+      });
+      onChanged(`Exam result ${row.isPublished ? 'unpublished' : 'published'} & audited.`);
+      await runSearch(undefined, 'exams');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Failed to update exam result.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleLibraryAction(issueId: string, action: 'waive' | 'return', code: string) {
+    const reason = window.prompt(`Reason for ${action === 'waive' ? 'waiving fine on' : 'force-returning'} ${code}:`);
+    if (!reason?.trim()) return;
+    setBusy(true);
+    try {
+      await dataFetch(`/library/issues/${issueId}/${action}`, csrf, {
+        method: 'PATCH',
+        body: JSON.stringify({ reason: reason.trim() }),
+      });
+      onChanged(`Library issue ${code} updated & audited.`);
+      await runSearch(undefined, 'library');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Failed to update library issue.');
     } finally {
       setBusy(false);
     }
@@ -227,7 +300,9 @@ export default function SuperAdminDataCenter({
   const tabs: Array<{ id: Tab; label: string }> = [
     { id: 'student', label: 'Student 360°' },
     { id: 'faculty', label: 'Faculty & Duties' },
+    { id: 'exams', label: 'Exams' },
     { id: 'finance', label: 'Finance Invoices' },
+    { id: 'library', label: 'Library' },
     { id: 'groups', label: 'Comm Groups' },
   ];
 
@@ -272,9 +347,13 @@ export default function SuperAdminDataCenter({
                 ? 'Student ID, Roll No, or Name (e.g., 150499 or Dev)…'
                 : tab === 'faculty'
                   ? 'Faculty Name, Login ID, or Email…'
-                  : tab === 'finance'
-                    ? 'Invoice No or Student ID…'
-                    : 'Group Code or Name (e.g., BCA01)…'
+                  : tab === 'exams'
+                    ? 'Student ID, Roll No, or Name for Exam Results…'
+                    : tab === 'finance'
+                      ? 'Invoice No or Student ID…'
+                      : tab === 'library'
+                        ? 'Issue Code or Borrower Login ID…'
+                        : 'Group Code or Name (e.g., BCA01)…'
             }
           />
           <button type="submit" className="btn btn-primary" disabled={busy}>
@@ -376,6 +455,73 @@ export default function SuperAdminDataCenter({
                         {f.appointments.length === 0
                           ? <span className="muted">None</span>
                           : f.appointments.map((a) => `${a.title}${a.classId ? ` (${a.classId})` : ''}`).join(' · ')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
+
+        {tab === 'exams' && (
+          examRows.length === 0 ? (
+            <EmptyState message="Click Search to inspect Exam Results across the college." />
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead><tr><th>Student</th><th>Class</th><th>Marks</th><th>SGPA</th><th>Status</th><th>Published</th><th>Action</th></tr></thead>
+                <tbody>
+                  {examRows.map((r) => (
+                    <tr key={r.id}>
+                      <td><strong>{r.studentName}</strong><div className="muted tabular-nums" style={{ fontSize: 11 }}>{r.studentId} · {r.rollNumber}</div></td>
+                      <td>{r.classId} (S{r.semester})</td>
+                      <td className="tabular-nums">{r.totalObtained}/{r.totalMax} ({r.percentage}%)</td>
+                      <td className="tabular-nums">{r.sgpa}</td>
+                      <td><StatusBadge tone={r.resultStatus === 'PASS' ? 'ok' : r.resultStatus === 'FAIL' ? 'bad' : 'warn'}>{r.resultStatus}</StatusBadge></td>
+                      <td>{r.isPublished ? <StatusBadge tone="ok">Published</StatusBadge> : <StatusBadge tone="neutral">Draft</StatusBadge>}</td>
+                      <td>
+                        <button type="button" className="table-action" disabled={busy} onClick={() => void handleExamTogglePublish(r)}>
+                          {r.isPublished ? 'Unpublish' : 'Publish'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
+
+        {tab === 'library' && (
+          libraryRows.length === 0 ? (
+            <EmptyState message="Click Search to inspect Library Book Issues & Fines." />
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead><tr><th>Issue Code</th><th>Borrower</th><th>Status</th><th>Fine</th><th>Fine Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                  {libraryRows.map((r) => (
+                    <tr key={r.id}>
+                      <td className="tabular-nums"><strong>{r.issueCode}</strong></td>
+                      <td className="tabular-nums">{r.borrowerLoginId}</td>
+                      <td><StatusBadge status={r.status} /></td>
+                      <td className="tabular-nums">₹{r.fineAmount}</td>
+                      <td><StatusBadge tone={r.fineStatus === 'pending' ? 'bad' : 'neutral'}>{r.fineStatus}</StatusBadge></td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        {r.status === 'issued' && (
+                          <button type="button" className="table-action" disabled={busy} onClick={() => void handleLibraryAction(r.id, 'return', r.issueCode)}>
+                            Force Return
+                          </button>
+                        )}
+                        {r.fineStatus === 'pending' && (
+                          <>
+                            {' '}
+                            <button type="button" className="table-action" style={{ color: '#B83232' }} disabled={busy} onClick={() => void handleLibraryAction(r.id, 'waive', r.issueCode)}>
+                              Waive Fine
+                            </button>
+                          </>
+                        )}
                       </td>
                     </tr>
                   ))}
