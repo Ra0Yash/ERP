@@ -226,7 +226,37 @@ export function FacultyDashboardView({
     todayAttendanceMarked: number;
   }>>([]);
   const [error, setError] = useState('');
+  const [quickQuery, setQuickQuery] = useState('');
+  const [quickResults, setQuickResults] = useState<StudentDto[]>([]);
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [quickSearched, setQuickSearched] = useState(false);
   const isMultiDeptRole = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN'].includes(manifest.highestRole);
+
+  /**
+   * Purpose: Perform a lightweight search-first student lookup scoped strictly to the actor's assigned department/class.
+   * Inputs: FormEvent from quick lookup bar.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls GET /api/faculty/students?q=... and populates quickResults.
+   */
+  async function handleQuickStudentSearch(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = quickQuery.trim();
+    if (!trimmed) {
+      setQuickResults([]);
+      setQuickSearched(false);
+      return;
+    }
+    setQuickBusy(true);
+    setQuickSearched(true);
+    try {
+      const res = await api<StudentDto[]>(`/faculty/students?q=${encodeURIComponent(trimmed)}`);
+      setQuickResults(res.slice(0, 8));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to search students.');
+    } finally {
+      setQuickBusy(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -276,6 +306,66 @@ export function FacultyDashboardView({
         <InlineNotice tone="info" title="Admin inspection mode">
           You are viewing the Faculty Portal with direct IT Cell Admin access. All sensitive operations are audited.
         </InlineNotice>
+      )}
+      {manifest.capabilities.students.read && (
+        <div style={{ marginBottom: 16 }}>
+          <SectionBlock
+            title="Quick Student Search"
+            caption={`Scoped to ${manifest.scopeSummary} — type a Student ID, Roll No, or Name to look up records instantly`}
+          >
+            <form onSubmit={(e) => { void handleQuickStudentSearch(e); }} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <input
+                className="input"
+                style={{ flex: 1, minWidth: 220 }}
+                value={quickQuery}
+                onChange={(e) => setQuickQuery(e.target.value)}
+                placeholder="Search Student ID, Roll No, or Name…"
+              />
+              <button type="submit" className="btn btn-primary" disabled={quickBusy}>
+                {quickBusy ? 'Searching…' : 'Search'}
+              </button>
+              <button type="button" className="btn" onClick={() => onNavigate('students')}>
+                Open Roster
+              </button>
+            </form>
+            {quickSearched && (
+              <div style={{ marginTop: 12 }}>
+                {quickResults.length === 0 ? (
+                  <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                    No matching students found in your assigned scope.
+                  </p>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Roll No</th>
+                          <th>Student ID</th>
+                          <th>Name</th>
+                          <th>Class</th>
+                          <th>Sem</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {quickResults.map((s) => (
+                          <tr key={s.studentId}>
+                            <td className="tabular-nums">{s.rollNumber}</td>
+                            <td className="tabular-nums">{s.studentId}</td>
+                            <td><strong>{s.fullName}</strong></td>
+                            <td>{s.classId}</td>
+                            <td>{s.semester}</td>
+                            <td><StatusBadge tone={statusTone(s.status)}>{s.status}</StatusBadge></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+          </SectionBlock>
+        </div>
       )}
       {stats.length > 0 && <StatStrip items={stats.slice(0, 4)} />}
 

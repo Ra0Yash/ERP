@@ -293,9 +293,16 @@ adminRouter.get('/dashboard', requireAnyRole(...adminRoles), async (_req, res, n
     const courseFilter: Record<string, unknown> = { deletedAt: null };
     const attendanceFilter: Record<string, unknown> = { deletedAt: null };
     const examFilter: Record<string, unknown> = { status: { $in: ['SCHEDULED', 'ONGOING'] }, deletedAt: null };
+    const invoiceFilter: Record<string, unknown> = { voidedAt: null };
     if (!collegeWide) {
       courseFilter.departmentId = { $in: scopes };
       examFilter.$or = [{ departmentId: { $in: scopes } }, { departmentId: null }];
+      const scopedStudentIds = await StudentProfile.distinct('studentId', {
+        departmentId: { $in: scopes },
+        deletedAt: null,
+      });
+      attendanceFilter.studentId = { $in: scopedStudentIds };
+      invoiceFilter.studentId = { $in: scopedStudentIds };
     }
 
     const [students, faculty, departments, coursesCount, attendanceAgg, activeExamsCount, financeInvoices, recentActivity] = await Promise.all([
@@ -308,7 +315,7 @@ adminRouter.get('/dashboard', requireAnyRole(...adminRoles), async (_req, res, n
         { $group: { _id: null, totalClasses: { $sum: '$totalClasses' }, attendedClasses: { $sum: '$attendedClasses' } } },
       ]).catch(() => [] as Array<{ totalClasses: number; attendedClasses: number }>),
       Examination.countDocuments(examFilter).catch(() => 0),
-      FinanceInvoice.find({ voidedAt: null }).select('grossPaise scholarshipPaise receipts.amountPaise').lean().catch(() => []),
+      FinanceInvoice.find(invoiceFilter).select('grossPaise scholarshipPaise receipts.amountPaise').lean().catch(() => []),
       AuditLog.find(collegeWide ? {} : { actorId: actor.id }).sort({ createdAt: -1 }).limit(8).lean(),
     ]);
 
