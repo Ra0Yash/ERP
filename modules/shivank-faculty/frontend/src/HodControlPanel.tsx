@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   EmptyState,
   FormField,
@@ -10,7 +10,9 @@ import {
 import type { ApiRequestFn } from './FacultyViews';
 import FacultyRequestsView from '../../../shivank-admin/frontend/src/FacultyRequestsView';
 
-type Tab = 'courses' | 'timetable' | 'roster' | 'defaulters' | 'requests';
+const WorkspaceBuilderPanel = lazy(() => import('./WorkspaceBuilderPanel'));
+
+type Tab = 'courses' | 'timetable' | 'roster' | 'defaulters' | 'requests' | 'builder';
 
 interface CourseRow {
   id: string;
@@ -70,11 +72,13 @@ export default function HodControlPanel({
   csrf,
   scopeSummary,
   onToast,
+  onModulesChanged,
 }: {
   api: ApiRequestFn;
   csrf: string;
   scopeSummary: string;
   onToast: (msg: string) => void;
+  onModulesChanged?: () => void;
 }) {
   const [tab, setTab] = useState<Tab>('courses');
   const [busy, setBusy] = useState(false);
@@ -130,7 +134,7 @@ export default function HodControlPanel({
   }, [api, studentQuery, threshold]);
 
   useEffect(() => {
-    if (tab !== 'requests') void loadTab(tab);
+    if (tab !== 'requests' && tab !== 'builder') void loadTab(tab);
   }, [loadTab, tab]);
 
   async function handleAddCourse(e: FormEvent) {
@@ -267,6 +271,7 @@ export default function HodControlPanel({
     { id: 'roster', label: 'Roster Editor' },
     { id: 'defaulters', label: 'Defaulters (<75%)' },
     { id: 'requests', label: 'Faculty Requests' },
+    { id: 'builder', label: 'Workspace Builder' },
   ];
 
   return (
@@ -470,6 +475,16 @@ export default function HodControlPanel({
             setReqRefresh((r) => r + 1);
           }}
         />
+      )}
+
+      {tab === 'builder' && (
+        <Suspense fallback={<EmptyState message="Loading Workspace Builder…" />}>
+          <WorkspaceBuilderPanel
+            api={api}
+            onToast={onToast}
+            onModulesChanged={() => onModulesChanged?.()}
+          />
+        </Suspense>
       )}
     </>
   );
