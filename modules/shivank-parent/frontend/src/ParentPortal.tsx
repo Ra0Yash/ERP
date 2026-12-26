@@ -313,6 +313,7 @@ export default function ParentPortal({
       setContext(null);
       setSection('Overview');
       window.dispatchEvent(new Event('campusos:auth-changed'));
+      window.location.assign('/erp');
     }
   }
 

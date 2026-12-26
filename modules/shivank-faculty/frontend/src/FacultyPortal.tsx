@@ -308,6 +308,7 @@ export default function FacultyPortal({ portalSwitcher }: { portalSwitcher?: Por
     setAuthError('');
     setCsrf('');
     window.dispatchEvent(new Event('campusos:auth-changed'));
+    window.location.assign('/erp');
   }
 
   const navGroups: NavGroupSpec[] = useMemo(() => {
