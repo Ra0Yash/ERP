@@ -927,7 +927,7 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
   }
 
   async function assignHod(item: Department) {
-    const loginId = window.prompt(`Enter the login ID of an active HOD assigned to ${item.name}.`);
+    const loginId = window.prompt(`Enter the Login ID of an active Faculty or HOD to assign to ${item.name}.`);
     if (!loginId?.trim()) return;
     try {
       await request(`/admin/departments/${item._id}/hod`, csrf, {
@@ -938,6 +938,26 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
       onChanged('Department HOD assigned.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not assign HOD.');
+    }
+  }
+
+  /**
+   * Purpose: Remove the currently assigned HOD from a department.
+   * Inputs: Target Department record.
+   * Outputs: Promise<void>.
+   * Side Effects: Calls PATCH /admin/departments/:id/hod with { action: 'remove' } and reloads departments.
+   */
+  async function removeHod(item: Department) {
+    if (!window.confirm(`Remove ${item.hodName ?? 'current HOD'} from ${item.name}?`)) return;
+    try {
+      await request(`/admin/departments/${item._id}/hod`, csrf, {
+        method: 'PATCH',
+        body: JSON.stringify({ action: 'remove' }),
+      });
+      await load();
+      onChanged('Department HOD removed.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not remove HOD.');
     }
   }
 
@@ -996,8 +1016,22 @@ function Departments({ csrf, query, refresh, onChanged }: { csrf: string; query:
                   <td>
                     <span>{item.hodName || 'Not assigned'} </span>
                     <button type="button" className="table-action" title="Assign HOD" onClick={() => void assignHod(item)}>
-                      Assign
+                      {item.hodName ? 'Change' : 'Assign'}
                     </button>
+                    {item.hodName && (
+                      <>
+                        {' '}
+                        <button
+                          type="button"
+                          className="table-action"
+                          style={{ color: '#B83232' }}
+                          title="Remove HOD"
+                          onClick={() => void removeHod(item)}
+                        >
+                          Remove
+                        </button>
+                      </>
+                    )}
                   </td>
                   <td className="tabular-nums">{item.facultyCount ?? '—'}</td>
                   <td><StatusBadge status={item.status} /></td>
