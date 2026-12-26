@@ -353,6 +353,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
         // Ignore storage errors.
       }
       window.dispatchEvent(new Event('campusos:auth-changed'));
+      window.location.assign('/erp');
     }
   }
 
