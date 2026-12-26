@@ -110,8 +110,8 @@ export default function DynamicCustomModuleView({
     setError('');
     try {
       const qs = search.trim() ? `?q=${encodeURIComponent(search.trim())}` : '';
-      const res = await api<{ items: RecordRow[] }>(`/faculty/workspace/modules/${moduleDef.id}/records${qs}`);
-      setRows(res.items);
+      const res = await api<{ items?: RecordRow[] }>(`/faculty/workspace/modules/${moduleDef.id}/records${qs}`);
+      setRows(Array.isArray(res?.items) ? res.items : []);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load module records.');
     } finally {
@@ -126,8 +126,8 @@ export default function DynamicCustomModuleView({
   useEffect(() => {
     const hasStudentRef = moduleDef.fields.some((f) => f.type === 'student_ref');
     if (!modalOpen || !hasStudentRef) return;
-    void api<{ items: StudentOption[] }>('/faculty/workspace/student-options')
-      .then((res) => setStudentOptions(res.items))
+    void api<{ items?: StudentOption[] }>('/faculty/workspace/student-options')
+      .then((res) => setStudentOptions(Array.isArray(res?.items) ? res.items : []))
       .catch(() => setStudentOptions([]));
   }, [api, modalOpen, moduleDef.fields]);
 

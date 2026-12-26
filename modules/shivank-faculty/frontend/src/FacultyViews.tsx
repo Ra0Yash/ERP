@@ -236,8 +236,8 @@ export function FacultyDashboardView({
 
   useEffect(() => {
     let active = true;
-    api<{ items: FacultyAppointmentDto[] }>('/faculty/appointments?status=active')
-      .then((res) => { if (active) setMyAppointments(res.items.slice(0, 12)); })
+    api<{ items?: FacultyAppointmentDto[] }>('/faculty/appointments?status=active')
+      .then((res) => { if (active) setMyAppointments(Array.isArray(res?.items) ? res.items.slice(0, 12) : []); })
       .catch(() => { if (active) setMyAppointments([]); });
     return () => { active = false; };
   }, [api]);
@@ -259,8 +259,8 @@ export function FacultyDashboardView({
     setQuickBusy(true);
     setQuickSearched(true);
     try {
-      const res = await api<StudentDto[]>(`/faculty/students?q=${encodeURIComponent(trimmed)}`);
-      setQuickResults(res.slice(0, 8));
+      const res = await api<{ items?: StudentDto[] }>(`/faculty/students?q=${encodeURIComponent(trimmed)}`);
+      setQuickResults(Array.isArray(res?.items) ? res.items.slice(0, 8) : []);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to search students.');
     } finally {
@@ -274,8 +274,8 @@ export function FacultyDashboardView({
       .then((res) => { if (active) setData(res); })
       .catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : 'Could not load overview.'); });
     if (isMultiDeptRole) {
-      api<{ items: typeof deptSummary }>('/faculty/departments/summary')
-        .then((res) => { if (active) setDeptSummary(res.items); })
+      api<{ items?: typeof deptSummary }>('/faculty/departments/summary')
+        .then((res) => { if (active) setDeptSummary(Array.isArray(res?.items) ? res.items : []); })
         .catch(() => { if (active) setDeptSummary([]); });
     }
     return () => { active = false; };

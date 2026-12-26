@@ -147,11 +147,11 @@ export default function WorkspaceBuilderPanel({
     setError('');
     try {
       const [modRes, userRes] = await Promise.all([
-        api<{ items: ManagedModule[] }>('/faculty/workspace/modules'),
-        api<{ items: AssignableUser[] }>('/faculty/workspace/assignable-users'),
+        api<{ items?: ManagedModule[] }>('/faculty/workspace/modules'),
+        api<{ items?: AssignableUser[] }>('/faculty/workspace/assignable-users'),
       ]);
-      setModules(modRes.items);
-      setUsers(userRes.items);
+      setModules(Array.isArray(modRes?.items) ? modRes.items : []);
+      setUsers(Array.isArray(userRes?.items) ? userRes.items : []);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load Workspace Builder.');
     }
