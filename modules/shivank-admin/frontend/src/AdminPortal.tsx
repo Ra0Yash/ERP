@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   DialogModal,
@@ -35,6 +35,8 @@ import {
 import WebsiteContentEditor from './WebsiteContentEditor';
 import FacultyRequestsView from './FacultyRequestsView';
 import { EmbeddedCommDesk } from '../../../communication/frontend/src/EmbeddedCommDesk';
+
+const SuperAdminDataCenter = lazy(() => import('./SuperAdminDataCenter'));
 
 type Assignment = { role: string; departmentId?: string; classId?: string };
 type CurrentUser = { id: string; displayName: string; loginId: string; assignments: Assignment[]; mustChangePassword: boolean };
@@ -89,12 +91,14 @@ type Section =
   | 'Escalations'
   | 'Recovery vault'
   | 'Website content'
+  | 'Data Control'
   | 'System settings'
   | 'Audit logs';
 type ApiEnvelope<T> = { data: T; error?: string; message?: string };
 
 const menu: { section: Section; icon: SwissIconName; group: 'overview' | 'management' | 'operations' | 'system' }[] = [
   { section: 'Dashboard', icon: 'home', group: 'overview' },
+  { section: 'Data Control', icon: 'settings', group: 'overview' },
   { section: 'Users & Roles', icon: 'users', group: 'management' },
   { section: 'Students', icon: 'student', group: 'management' },
   { section: 'Faculty', icon: 'faculty', group: 'management' },
@@ -415,7 +419,7 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
   const isItCellAdmin = assignments.some((entry) => entry.role === 'IT_CELL_ADMIN');
   const visibleMenu = menu.filter((item) =>
     canUseAdminPortal
-      ? !['System settings', 'System health', 'Active sessions', 'Error logs', 'Escalations', 'Recovery vault', 'Website content'].includes(item.section) || isItCellAdmin
+      ? !['Data Control', 'System settings', 'System health', 'Active sessions', 'Error logs', 'Escalations', 'Recovery vault', 'Website content'].includes(item.section) || isItCellAdmin
       : isClassMentor && ['Users & Roles', 'Students', 'Timetable', 'Attendance', 'Gate passes', 'Notifications'].includes(item.section),
   );
 
@@ -492,6 +496,11 @@ export default function AdminPortal({ portalSwitcher }: { portalSwitcher?: Porta
       {section === 'Audit logs' && <AuditLogs csrf={csrf} query={query} refresh={dataRefresh} />}
       {section === 'System health' && isItCellAdmin && (
         <SystemHealthView csrf={csrf} refresh={dataRefresh} portalSwitcher={portalSwitcher} />
+      )}
+      {section === 'Data Control' && isItCellAdmin && (
+        <Suspense fallback={<EmptyState message="Loading Data Control Center…" />}>
+          <SuperAdminDataCenter csrf={csrf} onChanged={afterChange} />
+        </Suspense>
       )}
       {section === 'Active sessions' && isItCellAdmin && (
         <ActiveSessionsView csrf={csrf} query={query} refresh={dataRefresh} onChanged={afterChange} />
