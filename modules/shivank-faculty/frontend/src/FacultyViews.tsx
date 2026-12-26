@@ -17,6 +17,7 @@ import type {
   FacultyTaskStatus,
   WorkspaceManifest,
 } from '../../shared/contracts';
+import { FacultyAppointmentModal, type FacultyAppointmentDto } from './FacultyAppointmentModal';
 
 export type ApiRequestFn = <T>(path: string, init?: RequestInit) => Promise<T>;
 
@@ -230,7 +231,16 @@ export function FacultyDashboardView({
   const [quickResults, setQuickResults] = useState<StudentDto[]>([]);
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickSearched, setQuickSearched] = useState(false);
+  const [myAppointments, setMyAppointments] = useState<FacultyAppointmentDto[]>([]);
   const isMultiDeptRole = ['IT_CELL_ADMIN', 'PRINCIPAL', 'DEAN'].includes(manifest.highestRole);
+
+  useEffect(() => {
+    let active = true;
+    api<{ items: FacultyAppointmentDto[] }>('/faculty/appointments?status=active')
+      .then((res) => { if (active) setMyAppointments(res.items.slice(0, 12)); })
+      .catch(() => { if (active) setMyAppointments([]); });
+    return () => { active = false; };
+  }, [api]);
 
   /**
    * Purpose: Perform a lightweight search-first student lookup scoped strictly to the actor's assigned department/class.
@@ -368,6 +378,32 @@ export function FacultyDashboardView({
         </div>
       )}
       {stats.length > 0 && <StatStrip items={stats.slice(0, 4)} />}
+      {myAppointments.length > 0 && (
+        <div style={{ marginTop: 14 }}>
+          <SectionBlock
+            title={isMultiDeptRole || manifest.highestRole === 'HOD' ? 'Active department appointments' : 'My appointed duties & classes'}
+            caption={`${myAppointments.length} active appointment(s)`}
+          >
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {myAppointments.map((a) => (
+                <div
+                  key={a.id}
+                  style={{
+                    padding: '6px 10px',
+                    border: '1px solid var(--border-grid)',
+                    background: 'var(--bg-paper)',
+                    fontSize: 12,
+                  }}
+                >
+                  <strong>{a.title}</strong>
+                  {a.classId ? <span className="muted"> · {a.classId}</span> : null}
+                  {a.facultyName ? <span className="muted"> · {a.facultyName}</span> : null}
+                </div>
+              ))}
+            </div>
+          </SectionBlock>
+        </div>
+      )}
 
       {isMultiDeptRole && deptSummary.length > 0 && (
         <div style={{ marginTop: 16 }}>
@@ -808,6 +844,27 @@ export function FacultyDirectoryView({
   const [localSearch, setLocalSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [error, setError] = useState('');
+  const [appointTarget, setAppointTarget] = useState<{ id: string; displayName: string; loginId: string } | null>(null);
+  const [appointmentsByFaculty, setAppointmentsByFaculty] = useState<Map<string, FacultyAppointmentDto[]>>(new Map());
+  const [apptTick, setApptTick] = useState(0);
+
+  useEffect(() => {
+    if (!canInspect) return;
+    let active = true;
+    api<{ items: FacultyAppointmentDto[] }>('/faculty/appointments?status=active')
+      .then((res) => {
+        if (!active) return;
+        const grouped = new Map<string, FacultyAppointmentDto[]>();
+        for (const a of res.items) {
+          const list = grouped.get(a.facultyUserId) ?? [];
+          list.push(a);
+          grouped.set(a.facultyUserId, list);
+        }
+        setAppointmentsByFaculty(grouped);
+      })
+      .catch(() => { if (active) setAppointmentsByFaculty(new Map()); });
+    return () => { active = false; };
+  }, [api, canInspect, apptTick]);
   const [detail, setDetail] = useState<FacultyDetailDto | null>(null);
   const [detailTab, setDetailTab] = useState<'courses' | 'students' | 'tasks' | 'attendance'>('courses');
   const [detailLoading, setDetailLoading] = useState(false);
@@ -893,37 +950,88 @@ export function FacultyDirectoryView({
           <EmptyState title="No faculty records" description="No active faculty accounts matched your search." />
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
-            {visibleItems.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => { void openFacultyCard(m.id); }}
-                style={{
-                  textAlign: 'left',
-                  padding: 14,
-                  background: 'var(--bg-surface)',
-                  border: '1px solid var(--border-grid)',
-                  cursor: canInspect ? 'pointer' : 'default',
-                  display: 'grid',
-                  gap: 6,
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <strong>{m.displayName}</strong>
-                  <StatusBadge status={m.role.replaceAll('_', ' ')} tone="neutral" />
+            {visibleItems.map((m) => {
+              const memberAppts = appointmentsByFaculty.get(m.id) ?? [];
+              return (
+                <div
+                  key={m.id}
+                  style={{
+                    textAlign: 'left',
+                    padding: 14,
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--border-grid)',
+                    display: 'grid',
+                    gap: 6,
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => { void openFacultyCard(m.id); }}
+                    style={{
+                      textAlign: 'left',
+                      padding: 0,
+                      border: 0,
+                      background: 'transparent',
+                      cursor: canInspect ? 'pointer' : 'default',
+                      display: 'grid',
+                      gap: 5,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <strong>{m.displayName}</strong>
+                      <StatusBadge status={m.role.replaceAll('_', ' ')} tone="neutral" />
+                    </div>
+                    <div className="muted tabular-nums" style={{ fontSize: 12 }}>{m.loginId} · Rank {m.rank}</div>
+                    <div className="muted" style={{ fontSize: 12 }}>{m.departmentCode || 'College-wide'}</div>
+                    {memberAppts.length > 0 && (
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 2 }}>
+                        {memberAppts.slice(0, 3).map((a) => (
+                          <span
+                            key={a.id}
+                            style={{
+                              fontSize: 10,
+                              padding: '2px 6px',
+                              border: '1px solid var(--border-grid)',
+                              background: 'var(--bg-paper)',
+                              color: 'var(--ink-primary)',
+                            }}
+                          >
+                            {a.title}{a.classId ? ` · ${a.classId}` : ''}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {canInspect && (
+                      <div style={{ fontSize: 11, color: 'var(--accent-academic)', fontWeight: 600 }}>
+                        Tap to inspect courses, students &amp; attendance →
+                      </div>
+                    )}
+                  </button>
+                  {canInspect && (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', borderTop: '1px solid var(--border-grid)', paddingTop: 6, marginTop: 2 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => setAppointTarget({ id: m.id, displayName: m.displayName, loginId: m.loginId })}
+                      >
+                        Appoint / Duties
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <div className="muted tabular-nums" style={{ fontSize: 12 }}>{m.loginId} · Rank {m.rank}</div>
-                <div className="muted" style={{ fontSize: 12 }}>{m.departmentCode || 'College-wide'}</div>
-                {canInspect && (
-                  <div style={{ fontSize: 11, color: 'var(--accent-academic)', fontWeight: 600 }}>
-                    Tap to inspect courses, students &amp; attendance →
-                  </div>
-                )}
-              </button>
-            ))}
+              );
+            })}
           </div>
         )}
       </SectionBlock>
+      {appointTarget && (
+        <FacultyAppointmentModal
+          api={api}
+          faculty={appointTarget}
+          onClose={() => setAppointTarget(null)}
+          onUpdated={() => setApptTick((t) => t + 1)}
+        />
+      )}
 
       {canInspect && (
         <div style={{ marginTop: 16 }}>
