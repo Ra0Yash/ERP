@@ -149,7 +149,14 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-File-Name'],
 }));
 app.use(express.json({ limit: '32kb' }));
-await mongoose.connect(mongoUri);
+const parsedPoolSize = Number(process.env.MONGODB_MAX_POOL_SIZE ?? 20);
+const maxPoolSize = Number.isFinite(parsedPoolSize) && parsedPoolSize >= 5 ? Math.floor(parsedPoolSize) : 20;
+await mongoose.connect(mongoUri, {
+  maxPoolSize,
+  minPoolSize: Math.min(2, maxPoolSize),
+  serverSelectionTimeoutMS: 5000,
+  socketTimeoutMS: 45000,
+});
 const sessionStore = MongoStore.create({
   client: mongoose.connection.getClient() as unknown as Parameters<typeof MongoStore.create>[0]['client'],
   collectionName: 'sessions',
