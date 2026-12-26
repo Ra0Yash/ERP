@@ -192,7 +192,7 @@ function buildStudentScopeFilter(actor: Actor, manifest: WorkspaceManifest): Rec
  * Outputs: MongoDB query filter object for StudentProfile.
  * Side Effects: Reads CourseTeachingBinding when actor is a regular FACULTY member.
  */
-async function resolveStrictStudentScopeFilter(
+export async function resolveStrictStudentScopeFilter(
   actor: Actor,
   manifest: WorkspaceManifest,
 ): Promise<Record<string, unknown>> {

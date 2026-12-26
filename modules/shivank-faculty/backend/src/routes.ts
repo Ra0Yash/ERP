@@ -41,6 +41,7 @@ import { getFacultyStudentCard, requireFacultyContext, FacultyServiceError } fro
 import { createAppointment, listAppointments, revokeAppointment } from './facultyAppointmentService.js';
 import { hodManagementRouter } from './hodManagementRoutes.js';
 import { dynamicWorkspaceRouter } from './dynamicWorkspaceRoutes.js';
+import { teacherStudentDataRouter } from './teacherStudentDataRoutes.js';
 import { APPOINTMENT_TYPES } from '../../database/models/FacultyAppointment.js';
 import { actorFrom } from '../../../../shared/auth/backend/sessionAuth.js';
 import { z } from 'zod';
@@ -59,6 +60,7 @@ facultyRouter.use((req, res, next) => {
 facultyRouter.use(requireAnyRole(...FACULTY_PORTAL_ROLES));
 facultyRouter.use('/hod', hodManagementRouter);
 facultyRouter.use('/workspace', dynamicWorkspaceRouter);
+facultyRouter.use('/teacher-data', teacherStudentDataRouter);
 
 facultyRouter.get('/bootstrap', bootstrapHandler);
 facultyRouter.get('/dashboard', dashboardHandler);

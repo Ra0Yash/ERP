@@ -18,6 +18,7 @@ import type {
   WorkspaceManifest,
 } from '../../shared/contracts';
 import { FacultyAppointmentModal, type FacultyAppointmentDto } from './FacultyAppointmentModal';
+import StudentAcademicNotesSection from './StudentAcademicNotesSection';
 
 export type ApiRequestFn = <T>(path: string, init?: RequestInit) => Promise<T>;
 
@@ -1407,6 +1408,14 @@ export function FacultyScopedResourceView({
                 </table>
               </div>
             )}
+            <div style={{ marginTop: 12 }}>
+              <h4 style={{ margin: '0 0 8px' }}>Academic Notes & Mentoring Remarks</h4>
+              <StudentAcademicNotesSection
+                api={api}
+                studentId={selectedCard.student.studentId}
+                onToast={onToast}
+              />
+            </div>
           </div>
         </DialogModal>
       )}
