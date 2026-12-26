@@ -14,6 +14,7 @@ import {
 import { User, type UserRole } from '../../database/models/User.js';
 import { buildNameLoginIdSlug, isDeliverableEmailDomain, normalizeValidPhone } from './securityPolicy.js';
 import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
+import { invalidateHierarchyGraph } from '../../../../shared/auth/backend/hierarchyGraph.js';
 
 const createRequestSchema = z.object({
   displayName: z.string().trim().min(2, 'Full name is required.').max(120),
@@ -369,6 +370,7 @@ facultyAccountRequestAdminRouter.patch(
       requestDoc.createdUserId = createdUser._id;
       requestDoc.createdLoginId = loginId;
       await requestDoc.save();
+      invalidateHierarchyGraph();
 
       await AuditLog.create({
         action: 'FACULTY_REQUEST_APPROVED',

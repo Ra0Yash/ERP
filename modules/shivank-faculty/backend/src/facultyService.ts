@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import type { Actor } from '../../../../shared/auth/backend/sessionAuth.js';
+import { getHierarchySnapshot, getSubordinateUserIds } from '../../../../shared/auth/backend/hierarchyGraph.js';
 import { dispatchAccountNotification, resolveErpPublicUrl } from '../../../../shared/utils/dispatchNotification.js';
 import { AdminSetting } from '../../../shivank-admin/database/models/AdminSetting.js';
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.js';
@@ -373,42 +374,9 @@ export async function getFacultyDashboard(actor: Actor, manifest: WorkspaceManif
  * Outputs: Integer count of users.
  * Side Effects: Queries User collection.
  */
-/**
- * Purpose: Return faculty-portal roles strictly below the actor's hierarchy rank (enforces Admin/Principal > Dean > HOD > Faculty).
- * Inputs: Actor's highest role rank.
- * Outputs: Array of subordinate role strings eligible for directory inspection.
- * Side Effects: None.
- */
-function resolveVisibleSubordinateRoles(actorRank: number): string[] {
-  return FACULTY_PORTAL_ROLES.filter((role) => (ROLE_HIERARCHY_RANK[role] ?? 0) < actorRank);
-}
-
 async function countScopedDirectoryUsers(actor: Actor, manifest: WorkspaceManifest): Promise<number> {
-  const allowedRoles = resolveVisibleSubordinateRoles(manifest.hierarchyRank);
-  if (!allowedRoles.length) return 0;
-  const filter: Record<string, unknown> = {
-    _id: { $ne: actor.id },
-    status: 'active',
-    deletedAt: null,
-    'assignments.role': { $in: allowedRoles },
-  };
-  if (!isCollegeWideActor(actor)) {
-    const deptIds = toObjectIds(manifest.departmentIds);
-    if (!deptIds.length) return 0;
-    filter['assignments.departmentId'] = { $in: deptIds };
-  }
-  const users = await User.find(filter).select('assignments').lean();
-  return users.filter((u) => {
-    const role = resolveHighestFacultyRole(
-      u.assignments.map((a) => ({
-        role: a.role,
-        departmentId: a.departmentId ? String(a.departmentId) : undefined,
-        classId: a.classId ?? undefined,
-        permissions: a.permissions,
-      })),
-    );
-    return role ? (ROLE_HIERARCHY_RANK[role] ?? 0) < manifest.hierarchyRank : false;
-  }).length;
+  const snapshot = await getHierarchySnapshot();
+  return getSubordinateUserIds(snapshot, actor.id, manifest.hierarchyRank).size;
 }
 
 /**
@@ -821,20 +789,15 @@ export async function listFacultyDirectory(actor: Actor, manifest: WorkspaceMani
     throw new FacultyServiceError(403, 'Directory access is disabled for your role.');
   }
 
-  const allowedRoles = resolveVisibleSubordinateRoles(manifest.hierarchyRank);
-  if (!allowedRoles.length) return [];
+  const snapshot = await getHierarchySnapshot();
+  const subordinateIds = Array.from(getSubordinateUserIds(snapshot, actor.id, manifest.hierarchyRank));
+  if (!subordinateIds.length) return [];
 
   const filter: Record<string, unknown> = {
-    _id: { $ne: actor.id },
+    _id: { $in: toObjectIds(subordinateIds) },
     status: 'active',
     deletedAt: null,
-    'assignments.role': { $in: allowedRoles },
   };
-  if (!isCollegeWideActor(actor)) {
-    const deptIds = toObjectIds(manifest.departmentIds);
-    if (!deptIds.length) return [];
-    filter['assignments.departmentId'] = { $in: deptIds };
-  }
   const escaped = escapeRegex(q.trim());
   if (escaped) {
     filter.$or = [
