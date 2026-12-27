@@ -12,6 +12,7 @@
 ## Pending
 
 - No remaining stack decisions needed for the current implementation. See Accepted implementation choices below.
+- Direct cross-portal Admin (`IT_CELL_ADMIN`) login/access is now accepted policy (2026-12-16); portal modules whose guards still block `IT_CELL_ADMIN` (such as `modules/dev-student`) must be updated to allow direct `IT_CELL_ADMIN` entry/inspection.
 
 ## Accepted implementation choices (2026-12-13)
 
@@ -32,9 +33,14 @@
 - **Shared application shell & primitives:** Extract reusable `PortalShell` (fixed left nav + sticky topbar with integrated portal switcher) and UI primitives under `shared/components/` with centralized CSS tokens in `apps/web/src/styles.css`.
 - **Reference rollout:** Build `modules/shivank-admin` as the reference implementation first, review desktop/mobile layouts, then roll out to `dev-student`, `saurabh-library`, `shivank-parent`, `nishta-exam`, and `yash-finance`. No new UI dependencies without approval; no backend/DB edits during UI refactors.
 
+## Accepted Cross-Portal Admin Policy (2026-12-16)
+
+- **Direct cross-portal Admin login:** `IT_CELL_ADMIN` may log directly into and access any ERP portal (`/admin`, `/student`, `/library`, `/parent`, and upcoming `/exam`, `/finance`) through the common institutional login/session without requiring a `STUDENT`, `PARENT`, or departmental role assignment.
+- Backend route middleware across all modules must honor `IT_CELL_ADMIN` server-side instead of returning `403` role-rejection, while non-admin accounts remain strictly bound to their assigned role, department, class, and verified links.
+
 ## Open policy/workflow questions
 
-- Does IT Cell have full Super Admin authority, or account/system administration only?
+- `IT_CELL_ADMIN` holds cross-portal Super Admin entry authority across all ERP portals; granular per-action audit/read-only boundaries inside non-admin portals remain module-configurable.
 - What is the role delegation matrix, including department/class scope?
 - Are Dean and HOD parallel roles or part of a strict reporting chain at this college?
 - May a Class Mentor create accounts only for already-admitted students, or also create student/admission records?

@@ -9,6 +9,7 @@ import './finance.css';
 import { AccountBooks, bookTitles } from './AccountBooks';
 import { Batch } from './Batch';
 import { Receipts } from './Receipts';
+import { EmbeddedCommDesk } from '../../../communication/frontend/src/EmbeddedCommDesk';
 
 function Table({ headings, children }: { headings: string[]; children: ReactNode }) {
   return <div className="table-wrap"><table className="data-table"><thead><tr>
@@ -20,7 +21,7 @@ function Field({ label, name, type = 'text', ...props }: React.InputHTMLAttribut
   return <label className="field">{label}<input className="input" type={type} name={name} required {...props} /></label>;
 }
 
-const sections = { ...bookTitles, ledger: 'Fee ledger', structures: 'Fee structures', fines: 'Library fines', access: 'Staff access' };
+const sections = { ...bookTitles, ledger: 'Fee ledger', structures: 'Fee structures', fines: 'Library fines', access: 'Staff access', communication: 'Communication' };
 const amountProps = { type: 'number', step: '0.01', min: '0.01', max: '9999999.99' };
 const paise = (v: string) => Math.round(Number(v || 0) * 100);
 
@@ -125,8 +126,19 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
   }
 
   async function logout() {
-    try { await api('auth/logout', {}); location.assign('/erp'); }
-    catch (e) { setError((e as Error).message); }
+    try {
+      await api('auth/logout', {});
+    } catch {
+      // Always finish client-side sign-out and redirect to ERP sign-in.
+    } finally {
+      try {
+        window.sessionStorage.removeItem('campusos:admin-user-hint');
+        window.sessionStorage.removeItem('campusos:last-portal-hint');
+      } catch {
+        // Ignore storage errors.
+      }
+      location.assign('/erp');
+    }
   }
 
   const warning = error && <InlineNotice tone="error">{error}</InlineNotice>;
@@ -135,7 +147,7 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
     {change ? <form className="login-form" onSubmit={submit}>
       <h1>Change temporary password</h1>
       <Field label="Current password" name="currentPassword" type="password" />
-      <Field label="New password · 12+ characters, upper and lower case, and a number" name="newPassword" type="password" minLength={12} />
+      <Field label="New password · 6+ characters" name="newPassword" type="password" minLength={6} />
       <button disabled={busy} className="btn btn-primary">Update password</button>
     </form> : !error && <p>Loading Finance…</p>}
     {(change || error) && <><a href="/erp">Return to ERP</a> <button className="btn" onClick={logout}>Sign out</button></>}
@@ -146,6 +158,7 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
     { id: 'dues', label: sections.dues, icon: 'clock' },
     { id: 'structures', label: sections.structures, icon: 'academics' },
     { id: 'fines', label: sections.fines, icon: 'report' },
+    { id: 'communication', label: sections.communication, icon: 'bell' },
   ] }];
   nav.push({ label: 'Accounting', items: [
     { id: 'bills', label: sections.bills, icon: 'users' },
@@ -161,6 +174,7 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
     structures: 'Create one code per fee and term. Issued invoices retain their original amounts.',
     fines: 'Enter a student ID to compare pending fines with library records. Reviews do not settle fines.',
     access: 'Grant college-wide Finance access to individual staff accounts.',
+    communication: 'Cell-scoped official email and staff group chat for Finance Cell.',
   };
   const create = section === 'ledger' ? 'invoices' : section === 'access' || section === 'structures' ? section : undefined;
   const structures = workspace.structures.filter(s => (s.code + ' ' + s.title).toLowerCase().includes(q.toLowerCase()));
@@ -186,6 +200,7 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
       }} />}
       {!modal && warning}
       {notice && <InlineNotice>{notice}</InlineNotice>}
+      {section === 'communication' && <EmbeddedCommDesk mode="cell" cellTarget="FINANCE_CELL" title="Finance Communication Desk" />}
       {section === 'ledger' && <>
         {summary && status !== 'void' && <StatStrip items={[
           { label: 'Net billed', value: money(summary.billed / 100), note: summary.count + ' matching invoices' },
