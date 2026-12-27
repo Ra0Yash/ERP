@@ -14,10 +14,17 @@ export type VoucherRow = {
 };
 export type BudgetRow = { department: string; category: string; limit: number; spent: number; pending: number };
 export type Arrear = { invoiceNo: string; studentId: string; title: string; due: string; amount: number; days: number };
+export type CashCount = { date: string; counted: number; expected: number; note: string; by: string };
 export type Books = {
+  counts: CashCount[];
   entries: Entry[]; vouchers: VoucherRow[]; budgets: BudgetRow[]; arrears: Arrear[];
   opening: { Cash: number; Bank: number };
 };
+export function cashBalance(data: Books) {
+  return data.entries.reduce((total, e) => total + (e.debit === 'Cash' ? e.amount : 0)
+    - (e.credit === 'Cash' ? e.amount : 0), data.opening.Cash);
+}
+
 export function trial(entries: Entry[]) {
   const totals = new Map<string, { debit: number; credit: number }>();
   for (const e of entries) {

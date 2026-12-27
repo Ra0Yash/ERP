@@ -1,9 +1,9 @@
 import type { Router } from 'express';
 import { z } from 'zod';
 import { actorFrom } from '../../../shared/auth/backend/sessionAuth.js';
-import { BankMatch, Budget, Movement, Voucher } from '../database/books.js';
+import { CashCount, BankMatch, Budget, Movement, Voucher } from '../database/books.js';
 import { Invoice } from '../database/models.js';
-import { today, type Books, type BudgetRow, type Entry } from '../accounts.js';
+import { cashBalance, today, type Books, type BudgetRow, type Entry } from '../accounts.js';
 import { amount, date, ref, type Audit } from './posting.js';
 
 function day(value: Date | string) {
@@ -16,7 +16,9 @@ function account(mode: string) {
 // Build both sides from each source document, so a separate journal write cannot
 // get out of sync with an invoice or voucher on standalone MongoDB.
 async function books(from: string, to: string, year: number, actor: string) {
-  const result: Books = { entries: [], vouchers: [], budgets: [], arrears: [], opening: { Cash: 0, Bank: 0 } };
+  const result: Books = { counts: [], entries: [], vouchers: [], budgets: [], arrears: [], opening: { Cash: 0, Bank: 0 } };
+  result.counts = await CashCount.find({ date: { $gte: from, $lte: to } }).sort({ createdAt: -1 })
+    .select('date counted expected note by -_id').lean().then(rows => rows.map(r => ({ ...r, note: r.note ?? '' })));
   const current = today();
   const post = (entry: Entry) => {
     if (!entry.amount || entry.date > to) return;
@@ -88,6 +90,20 @@ export function registerBooks(router: Router, audit: Audit) {
     const data = await books(from, to, year, actorFrom(res).id);
     await audit(res, 'VIEW_BOOKS', from + '/' + to);
     res.json({ data });
+  });
+
+  router.post('/counts', async (req, res) => {
+    const input = z.object({ date, counted: z.number().int().nonnegative().max(9999999999),
+      expected: z.number().int(), note: z.string().trim().max(100) }).strict()
+      .refine(v => v.expected === v.counted || v.note.length >= 2).parse(req.body);
+    const actor = actorFrom(res);
+    const data = await books(input.date, input.date, Number(input.date.slice(0, 4)), actor.id);
+    if (cashBalance(data) !== input.expected) {
+      res.status(409).json({ error: 'Book balance changed. Refresh and count again.' }); return;
+    }
+    const saved = await CashCount.create({ ...input, by: actor.loginId, createdBy: actor.id });
+    await audit(res, 'CASH_COUNT', String(saved._id));
+    res.status(201).json({ data: input.date });
   });
 
   router.post('/matches', async (req, res) => {

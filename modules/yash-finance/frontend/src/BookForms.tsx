@@ -5,10 +5,11 @@ import { api, money } from './api';
 
 export type Action = { kind: 'vouchers' | 'movements' | 'budgets' }
   | { kind: 'decisions' | 'settlements'; bill: VoucherRow }
+  | { kind: 'counts'; date: string; expected: number }
   | { kind: 'matches'; entry: Entry };
 
 const titles = {
-  vouchers: 'Submit vendor bill', movements: 'Record income or transfer', budgets: 'Set annual budget',
+  counts: 'Record cash count', vouchers: 'Submit vendor bill', movements: 'Record income or transfer', budgets: 'Set annual budget',
   decisions: 'Review vendor bill', settlements: 'Record full settlement', matches: 'Match bank statement',
 };
 function Input({ name, label, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { label: string }) {
@@ -29,6 +30,11 @@ export function BookForm({ action, year, close, done }: { action: Action; year: 
     e.preventDefault();
     if (busy) return;
     const values: Record<string, unknown> = Object.fromEntries(new FormData(e.currentTarget));
+    if (action.kind === 'counts') {
+      values.date = action.date;
+      values.expected = action.expected;
+      values.counted = Math.round(Number(values.counted) * 100);
+    }
     if (bill) values.ref = bill.ref;
     if (entry) { values.ref = entry.ref; values.posted = entry.date; }
     if (values.amount) values.amount = Math.round(Number(values.amount) * 100);
@@ -68,7 +74,12 @@ export function BookForm({ action, year, close, done }: { action: Action; year: 
         <Input name="statement" label="Unique bank statement line reference" minLength={3} maxLength={50} />
         <Select name="direction" label="Money in or out" items={['In', 'Out']} />
       </>}
-      {kind !== 'decisions' && <div className="form-grid">
+      {action.kind === 'counts' && <>
+        <InlineNotice>{action.date} · Book balance {money(action.expected / 100)}. This saves a count without changing the balance.</InlineNotice>
+        <Input name="counted" label="Cash on hand (₹)" type="number" min="0" step="0.01" max="99999999.99" />
+        <Input name="note" label="Count note or reason for difference" />
+      </>}
+      {kind !== 'counts' && kind !== 'decisions' && <div className="form-grid">
         <Input name="amount" label="Amount (₹)" type="number" min="0.01" max="9999999.99" step="0.01" />
         {kind !== 'budgets' && <Input name="date" label={entry ? 'Statement date' : 'Date'} type="date" min={bill ? bill.date : '2000-01-01'} max={today()} defaultValue={today()} />}
         {kind === 'vouchers' && <Input name="due" label="Due date" type="date" defaultValue={today()} />}

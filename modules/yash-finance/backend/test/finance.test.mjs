@@ -186,6 +186,14 @@ test('Finance HTTP, persistence and cross-module contracts', { skip: !port }, as
     assert.equal(totals.reduce((sum, row) => sum + row.debit - row.credit, 0), 0);
     assert.equal(totals.find(row => row.account === 'Cash').credit, 5500);
   });
+  await t.test('count cash against the current balance and preserve differences', async () => {
+    const count = { date, expected: 4400, counted: 4300, note: 'Recount needed' };
+    await staff('finance/counts', { ...count, expected: 9900 }, 409);
+    await staff('finance/counts', { ...count, note: '' }, 400);
+    await staff('finance/counts', count, 201);
+    const { counts } = await staff(report);
+    assert.equal(counts[0].counted - counts[0].expected, -100);
+  });
   await t.test('preview without issuing, skip invalid IDs and prevent batch duplicates', async () => {
     await admin('finance/structures', { code: 'GROUP', title: 'Workshop', grossPaise: 1000, semester: 1, dueDate: date }, 201);
     const data = { code: 'GROUP', students: [studentId, studentId, 'NO-ACCOUNT'], issue: false };

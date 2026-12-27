@@ -27,3 +27,8 @@ export const BankMatch = model('FinanceBankMatch', new Schema({
   ref: { ...text, unique: true }, statement: { ...text, unique: true }, date: text,
   amount, direction: text, createdBy: text,
 }, { timestamps: true }));
+
+export const CashCount = model('FinanceCashCount', new Schema({
+  date: { ...text, index: true }, counted: { type: Number, min: 0, required: true },
+  expected: { type: Number, required: true }, note: String, by: text, createdBy: text,
+}, { timestamps: true }));

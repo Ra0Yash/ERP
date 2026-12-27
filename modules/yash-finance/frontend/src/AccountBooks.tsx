@@ -49,7 +49,7 @@ export function AccountBooks({ view, admin, search, open }: { view: View; admin:
   const [to, setTo] = useState(today());
   const [year, setYear] = useState(fiscalStart(today()));
   const [filter, setFilter] = useState('All');
-  const [book, setBook] = useState<'Cash' | 'Bank' | 'Journal' | 'Trial balance' | 'Income & expense'>(view === 'cash' ? 'Cash' : 'Journal');
+  const [book, setBook] = useState<'Cash' | 'Bank' | 'Receipt register' | 'Journal' | 'Trial balance' | 'Income & expense'>(view === 'cash' ? 'Cash' : 'Journal');
   const [data, setData] = useState<Books>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -72,7 +72,7 @@ export function AccountBooks({ view, admin, search, open }: { view: View; admin:
   const stats = (items: [string, number, string][]) => <StatStrip items={items.map(([label, value, note]) => ({ label, value: rupees(value), note }))} />;
   const report = (title: string, headings: string[], rows: Line[]) => <Report key={title + search + filter} title={title} headings={headings} rows={rows} search={search} />;
 
-  function display({ entries, vouchers, budgets, arrears, opening }: Books) {
+  function display({ entries, vouchers, budgets, arrears, opening, counts }: Books) {
     if (view === 'dues') {
       const buckets = ['Upcoming', 'Due today', '1–30 days', '31–60 days', '61–90 days', 'Over 90 days'];
       const band = (d: number) => buckets[d < 0 ? 0 : d === 0 ? 1 : d <= 30 ? 2 : d <= 60 ? 3 : d <= 90 ? 4 : 5];
@@ -143,6 +143,19 @@ export function AccountBooks({ view, admin, search, open }: { view: View; admin:
           totals.map(t => ({ cells: [t.account,t.debit,t.credit,Math.max(0,t.debit-t.credit),Math.max(0,t.credit-t.debit)] })))}
       </>;
     }
+    if (book === 'Receipt register') {
+      const receipts = entries.filter(e => e.credit === 'Student dues' && e.debit !== 'Fee income');
+      const reversed = entries.filter(e => e.ref.startsWith('REV-'));
+      const gross = sum(receipts.map(e => e.amount)), corrections = sum(reversed.map(e => e.amount));
+      return <>
+        {stats([['Receipts', gross, receipts.length + ' recorded'], ['Reversals', corrections, reversed.length + ' corrections'],
+          ['Net collections', gross - corrections, 'Includes synthetic demo records']])}
+        {report('Receipt register', ['Date','Reference','Account','Collected INR','Reversed INR','Details'],
+          [...receipts, ...reversed].sort((a,b) => b.date.localeCompare(a.date)).map(e => ({
+            cells: e.ref.startsWith('REV-') ? [e.date,e.ref,e.credit,0,e.amount,e.detail] : [e.date,e.ref,e.debit,e.amount,0,e.detail],
+          })))}
+      </>;
+    }
     if (book === 'Journal') return report('General journal',['Date','Reference','Debit','Credit','Amount INR','Details'],
       entries.map(e => ({ cells: [e.date,e.ref,e.debit,e.credit,e.amount,e.detail] })));
     const rows = entries.filter(e => e.debit === book || e.credit === book);
@@ -151,12 +164,16 @@ export function AccountBooks({ view, admin, search, open }: { view: View; admin:
     return <>
       {stats([['Opening',opening[book],'From recorded history'],['Money in',total('debit'),'During period'],
         ['Money out',total('credit'),'During period'],['Closing',closing,'Book balance']])}
+      {book === 'Cash' && <FilterToolbar left={<span>Count physical cash for {to}. Counts keep a snapshot and do not lock the day.</span>}
+        right={button('Record count', { kind: 'counts', date: to, expected: closing })} />}
       {book === 'Bank' && <FilterToolbar left={pick(['All','Unmatched','Matched'])} right={<span>{rows.filter(e => !e.match).length} unmatched entries</span>} />}
       {report(book + ' book', ['Date','Reference','In INR','Out INR','Details',...(book === 'Bank' ? ['Statement'] : [])],
         rows.filter(e => book === 'Cash' || filter === 'All' || Boolean(e.match) === (filter === 'Matched')).map((e: Entry) => ({
           cells: [e.date,e.ref,e.debit === book ? e.amount : 0,e.credit === book ? e.amount : 0,e.detail,...(book === 'Bank' ? [e.match ?? 'Unmatched'] : [])],
           action: book === 'Bank' && !e.match ? button('Match', { kind: 'matches', entry: e }) : null,
         })))}
+      {book === 'Cash' && report('Cash counts', ['Date','Counted by','Expected INR','Counted INR','Difference INR','Note'],
+        counts.map(c => ({ cells: [c.date,c.by,c.expected,c.counted,c.counted-c.expected,c.note] })))}
     </>;
   }
 
@@ -167,7 +184,7 @@ export function AccountBooks({ view, admin, search, open }: { view: View; admin:
         {create === 'vouchers' ? 'New bill' : create === 'movements' ? 'Record entry' : 'Set budget'}</button>}
     </>} />
     {(view === 'cash' || view === 'journal') && <div className="finance-range">
-      <div>{(view === 'cash' ? ['Cash','Bank'] as const : ['Journal','Trial balance','Income & expense'] as const).map(name =>
+      <div>{(view === 'cash' ? ['Cash','Bank','Receipt register'] as const : ['Journal','Trial balance','Income & expense'] as const).map(name =>
         <button key={name} aria-pressed={book === name} className={'btn ' + (book === name ? 'btn-primary' : '')} onClick={() => { setBook(name); setFilter('All'); }}>{name}</button>)}</div>
       <label>From <input type="date" className="input" value={from} max={today()} onChange={e => setFrom(e.target.value)} /></label>
       <label>To <input type="date" className="input" value={to} max={today()} onChange={e => setTo(e.target.value)} /></label>
