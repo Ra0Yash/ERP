@@ -9,3 +9,7 @@ See the module backend, database and frontend READMEs for local demo, tests and 
 ## Accountant workflows
 
 Finance-only follow-up on the yash base. Adds group billing with preview, offline receipts and corrections, fee ageing, dual review for bills, manual settlements, income and transfers, manual bank matching, cash counts, April–March budgets, journals, period trial balance and operating reports. See the three Finance READMEs for scope and accounting assumptions. No new dependencies. The application never initiates a transfer. Tests use FINANCE_TEST_MONGO_PORT with a disposable database.
+
+## Integration with main
+
+Open /finance directly with the existing ERP credentials. Finance reuses the shared session and supports temporary password changes. Staff grants follow the account ID through login renames. Finance tests read through the existing Student, Parent and Communication APIs and exercise Library reviews. Other portals and shared routing remain unchanged. Use the Finance ledger to check reversals, since independent Admin calculations may differ.

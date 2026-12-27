@@ -27,11 +27,12 @@ const paise = (v: string) => Math.round(Number(v || 0) * 100);
 
 export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: PortalSwitchOption[] }) {
   const [workspace, setWorkspace] = useState<Workspace>();
+  const [signIn, setSignIn] = useState(false);
   const [change, setChange] = useState(false);
   const [section, setSection] = useState<keyof typeof sections>('ledger');
   const [ledger, setLedger] = useState<Ledger>();
   const [fines, setFines] = useState<Fine[]>();
-  const [staff, setStaff] = useState<{ loginId: string }[]>([]);
+  const [staff, setStaff] = useState<{ userId: string; loginId: string }[]>([]);
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('all');
@@ -53,7 +54,13 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
       if (user.mustChangePassword) { setChange(true); return; }
       const data = await api<Workspace>('finance/workspace');
       if (current) setWorkspace(data);
-    }).catch(e => { if (current) setError(e.message); });
+    }).catch(e => {
+      if (!current) return;
+      if (e.status === 401) {
+        setWorkspace(undefined);
+        setSignIn(true);
+      } else setError(e.message);
+    });
     return () => { current = false; };
   }, [version]);
 
@@ -78,7 +85,7 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
         const result = await api<Fine[]>('finance/fines?studentId=' + encodeURIComponent(q));
         if (current) setFines(result);
       } else if (section === 'access') {
-        const result = await api<{ loginId: string }[]>('finance/access');
+        const result = await api<{ userId: string; loginId: string }[]>('finance/access');
         if (current) setStaff(result);
       }
     }
@@ -108,9 +115,11 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
-    if (change) {
+    if (change || signIn) {
+      if (busy) return;
       setBusy(true);
-      api('auth/change-password', values).then(() => location.reload())
+      setError('');
+      api(signIn ? 'auth/login' : 'auth/change-password', values).then(() => location.reload())
         .catch(e => { setError(e.message); setBusy(false); });
     } else if (modal === 'structures') {
       const { title, code, semester, dueDate, amount } = values;
@@ -128,29 +137,36 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
   async function logout() {
     try {
       await api('auth/logout', {});
-    } catch {
-      // Always finish client-side sign-out and redirect to ERP sign-in.
-    } finally {
-      try {
-        window.sessionStorage.removeItem('campusos:admin-user-hint');
-        window.sessionStorage.removeItem('campusos:last-portal-hint');
-      } catch {
-        // Ignore storage errors.
-      }
-      location.assign('/erp');
+    } catch (cause) {
+      setError((cause as Error).message);
+      return;
     }
+    try {
+      window.sessionStorage.removeItem('campusos:admin-user-hint');
+      window.sessionStorage.removeItem('campusos:last-portal-hint');
+    } catch {
+      // Ignore storage errors.
+    }
+    location.assign('/finance');
   }
 
   const warning = error && <InlineNotice tone="error">{error}</InlineNotice>;
   if (!workspace) return <SwissAuthCard portalLabel="Finance">
     {warning}
-    {change ? <form className="login-form" onSubmit={submit}>
+    {signIn ? <form className="login-form" onSubmit={submit}>
+      <h1>Sign in to Finance</h1>
+      <p>Use your college ERP account.</p>
+      <Field label="Login ID" name="loginId" autoComplete="username" />
+      <Field label="Password" name="password" type="password" autoComplete="current-password" />
+      <button disabled={busy} className="btn btn-primary">{busy ? 'Signing in...' : 'Sign in'}</button>
+      <a href="/erp">ERP sign-in and account recovery</a>
+    </form> : change ? <form className="login-form" onSubmit={submit}>
       <h1>Change temporary password</h1>
       <Field label="Current password" name="currentPassword" type="password" />
       <Field label="New password · 6+ characters" name="newPassword" type="password" minLength={6} />
       <button disabled={busy} className="btn btn-primary">Update password</button>
     </form> : !error && <p>Loading Finance…</p>}
-    {(change || error) && <><a href="/erp">Return to ERP</a> <button className="btn" onClick={logout}>Sign out</button></>}
+    {!signIn && (change || error) && <><a href="/erp">Return to ERP</a> <button className="btn" onClick={logout}>Sign out</button></>}
   </SwissAuthCard>;
 
   const nav: NavGroupSpec[] = [{ label: 'Accounts', items: [
@@ -233,8 +249,8 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
       </SectionBlock>}
       {section === 'access' && <SectionBlock title="Authorized staff" flushBody>
         {!accounts.length ? <EmptyState message="No matching staff grants" /> : <Table headings={['Login ID','Access']}>
-          {accounts.map(a => <tr key={a.loginId}><td>{a.loginId}</td><td><button className="btn btn-sm" disabled={busy}
-            onClick={() => void save('access', { loginId: a.loginId, enabled: false }, 'Access revoked.')}>Revoke</button></td></tr>)}
+          {accounts.map(a => <tr key={a.userId}><td>{a.loginId}</td><td><button className="btn btn-sm" disabled={busy}
+            onClick={() => void save('access', { userId: a.userId, loginId: a.loginId, enabled: false }, 'Access revoked.')}>Revoke</button></td></tr>)}
         </Table>}
       </SectionBlock>}
       {section === 'fines' && <SectionBlock title="Pending library fines">

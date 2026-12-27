@@ -18,8 +18,11 @@ export async function api<T>(path: string, body?: object): Promise<T> {
     options.body = JSON.stringify(body);
   }
   const response = await fetch('/api/' + path, options);
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || 'Unable to load Finance.');
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !('data' in result)) {
+    const ref = result.requestId || response.headers.get('X-Request-Id');
+    throw Object.assign(new Error((result.error || 'Unable to load Finance.') + ' (HTTP ' + response.status + ')' + (ref ? ' [Ref: ' + ref + ']' : '')), { status: response.status });
+  }
   return result.data;
 }
 

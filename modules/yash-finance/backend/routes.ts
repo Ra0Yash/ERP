@@ -171,27 +171,33 @@ financeRouter.post('/reviews', async (req, res) => {
     res.status(409).json({ error: 'Fine changed. Reload the library statement.' }); return;
   }
   await FineReview.findOneAndUpdate({ studentId: input.studentId, issueCode: input.issueCode },
-    { $set: { ...input, reviewedBy: actorFrom(res).id } }, { upsert: true });
+    { $set: { ...input, reviewedBy: actorFrom(res).id } }, { upsert: true, runValidators: true });
   await audit(res, 'FINE_' + input.decision.toUpperCase(), input.issueCode);
   res.json({ data: input.decision });
 });
 
 financeRouter.get('/access', requireAnyRole('IT_CELL_ADMIN'), async (_req, res) => {
-  const users = await FinanceAccess.find({ enabled: true }).select('loginId');
-  res.json({ data: users });
+  const grants = await FinanceAccess.find({ enabled: true }).select('userId loginId').lean();
+  const users = await User.find({ _id: { $in: grants.map(g => g.userId) } }).select('loginId').lean();
+  const current = new Map(users.map(u => [String(u._id), u.loginId]));
+  res.json({ data: grants.map(g => ({ userId: g.userId, loginId: current.get(g.userId) ?? g.loginId })) });
 });
 
 financeRouter.post('/access', requireAnyRole('IT_CELL_ADMIN'), async (req, res) => {
-  const { loginId, enabled } = z.object({
+  const { loginId, enabled, userId } = z.object({
+    userId: z.string().regex(/^[a-f0-9]{24}$/i).optional(),
     loginId: z.string().trim().toUpperCase().min(1).max(40), enabled: z.boolean(),
   }).strict().parse(req.body);
   const updatedBy = actorFrom(res).id;
   if (enabled) {
     const user = await User.findOne({ ...studentFilter, 'assignments.role': 'STAFF', loginId });
     if (!user) { res.status(404).json({ error: 'Active staff account required.' }); return; }
-    await FinanceAccess.updateOne({ userId: String(user._id) }, { $set: { enabled, updatedBy, loginId } }, { upsert: true });
+    await FinanceAccess.updateOne({ userId: String(user._id) }, { $set: { enabled, updatedBy, loginId } }, { upsert: true, runValidators: true });
   } else {
-    await FinanceAccess.updateMany({ loginId }, { $set: { enabled, updatedBy } });
+    const id = userId ?? (await User.findOne({ loginId }).select('_id').lean())?._id;
+    const revoked = id && await FinanceAccess.updateOne({ userId: String(id), enabled: true },
+      { $set: { enabled: false, updatedBy } }, { runValidators: true });
+    if (!revoked || !revoked.modifiedCount) { res.status(404).json({ error: 'Active grant not found.' }); return; }
   }
   await audit(res, enabled ? 'GRANT_ACCESS' : 'REVOKE_ACCESS', loginId);
   res.json({ data: loginId });
