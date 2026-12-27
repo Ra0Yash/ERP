@@ -1,3 +1,4 @@
+import { today, fiscalStart, trial } from '../../accounts.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -128,6 +129,62 @@ test('Finance HTTP, persistence and cross-module contracts', { skip: !port }, as
     await staff('finance/reviews', review, 409);
     assert.equal((await staff(path))[0].review, undefined);
     assert.equal((await BookIssue.findById(issue._id)).fineStatus, 'pending');
+  });
+  const date = today();
+  const report = 'finance/books?from=' + date + '&to=' + date + '&year=' + fiscalStart(date);
+  await t.test('concurrent payments, idempotent references and admin correction', async () => {
+    const payload = { invoiceNo, mode: 'Bank', amount: 6000, remarks: 'Test', ref: 'BANK-1' };
+    const attempts = await Promise.allSettled([staff('finance/receipts', payload, 201),
+      staff('finance/receipts', { ...payload, ref: 'BANK-2' }, 201)]);
+    assert.equal(attempts.filter(a => a.status === 'fulfilled').length, 1);
+    const receiptNo = attempts.find(a => a.status === 'fulfilled').value;
+    assert.equal((await fetchStudentFeeContract(studentId)).totalDue, 39);
+    await staff('finance/receipts', { ...payload, amount: 100, ref: receiptNo.slice(3) }, 409);
+    await staff('finance/receipts', { ...payload, amount: 0 }, 400);
+    const reversal = { receiptNo, reason: 'Duplicate bank record' };
+    await staff('finance/reversals', reversal, 403);
+    await admin('finance/reversals', reversal);
+    await admin('finance/reversals', reversal, 409);
+    assert.equal((await fetchStudentFeeContract(studentId)).totalDue, 99);
+    assert.equal((await staff('finance/ledger?status=partial')).summary.paid, 101);
+    await staff('finance/receipts', { ...payload, amount: 9900, ref: 'CASH-1', mode: 'Cash' }, 201);
+    assert.equal((await staff('finance/ledger?status=paid')).summary.count, 1);
+    assert.equal((await staff(report)).arrears.length, 0);
+  });
+  await t.test('bill approval, expense recognition, budget and settlement controls', async () => {
+    const cost = { department: 'Library', category: 'Supplies' };
+    const budget = { ...cost, year: fiscalStart(date), limit: 6000 };
+    await staff('finance/budgets', budget, 403);
+    await admin('finance/budgets', budget);
+    const bill = { ...cost, ref: 'B-01', date, due: date, note: 'Printing', amount: 5500, party: 'Sample vendor' };
+    await staff('finance/vouchers', bill, 201);
+    await staff('finance/vouchers', bill, 409);
+    const decision = { ref: bill.ref, status: 'Approved', reason: 'Checked source bill' };
+    const settle = { ref: bill.ref, payment: 'PAY-01', date, amount: bill.amount, mode: 'Bank' };
+    await staff('finance/decisions', decision, 409);
+    await admin('finance/settlements', settle, 409);
+    assert.equal((await admin(report)).budgets[0].pending, 5500);
+    await admin('finance/decisions', decision);
+    await admin('finance/decisions', decision, 409);
+    await staff('finance/settlements', settle);
+    await staff('finance/settlements', settle, 409);
+    const books = await staff(report);
+    assert.equal(books.budgets[0].spent, 5500);
+    assert.equal(books.budgets[0].pending, 0);
+    assert.equal(books.vouchers[0].status, 'Paid');
+  });
+  await t.test('bank matching validates direction, amount and unique references', async () => {
+    await staff('finance/movements', { ref: 'DEP-1', detail: 'Cash deposit', amount: 5500, date, mode: 'Cash', category: 'Cash deposit' }, 201);
+    const match = { ref: 'MV-DEP-1', posted: date, statement: 'ST-01', date, amount: 5500, direction: 'In' };
+    await staff('finance/matches', { ...match, amount: 5400 }, 409);
+    await staff('finance/matches', { ...match, direction: 'Out' }, 409);
+    await staff('finance/matches', match, 201);
+    await staff('finance/matches', match, 409);
+    const { entries } = await staff(report);
+    assert.equal(entries.find(e => e.ref === match.ref).match, 'ST-01 / ' + date);
+    const totals = trial(entries);
+    assert.equal(totals.reduce((sum, row) => sum + row.debit - row.credit, 0), 0);
+    assert.equal(totals.find(row => row.account === 'Cash').credit, 5500);
   });
   await t.test('revoke in the current session and preserve the audit trail', async () => {
     await admin('finance/access', { ...grant, enabled: false });

@@ -10,6 +10,7 @@ const structure = new Schema({
 
 const receipt = new Schema({
   receiptNo: text, issuedAt: text, amountPaise: amount, mode: text, remarks: String, recordedBy: String,
+  reversedAt: Date, reversedBy: String, reversalReason: String,
 }, { _id: false });
 
 // Keep each invoice self-contained. Changes to fee schedules cannot rewrite past bills.

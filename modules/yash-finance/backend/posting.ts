@@ -1,3 +1,4 @@
+import { paidExpression } from './ledger.js';
 import { z } from 'zod';
 import type { Router, Response } from 'express';
 import { actorFrom } from '../../../shared/auth/backend/sessionAuth.js';
@@ -26,7 +27,7 @@ export function registerPosting(router: Router, audit: Audit) {
       invoiceNo: input.invoiceNo, voidedAt: null, 'receipts.receiptNo': { $ne: receiptNo },
       $expr: { $gte: [
         { $subtract: ['$grossPaise', '$scholarshipPaise'] },
-        { $add: [input.amount, { $sum: '$receipts.amountPaise' }] },
+        { $add: [input.amount, paidExpression] },
       ] },
     }, { $push: { receipts: receipt } }, { new: true });
     if (!saved) {
@@ -34,6 +35,18 @@ export function registerPosting(router: Router, audit: Audit) {
     }
     await audit(res, 'RECEIPT', receiptNo);
     res.status(201).json({ data: receiptNo });
+  });
+
+  router.post('/reversals', async (req, res) => {
+    if (!res.locals.admin) { res.status(403).json({ error: 'IT Cell approval required.' }); return; }
+    const { receiptNo, reason } = z.object({ receiptNo: text, reason: text }).strict().parse(req.body);
+    const saved = await Invoice.findOneAndUpdate({
+      voidedAt: null, receipts: { $elemMatch: { receiptNo, reversedAt: null, recordedBy: { $exists: true } } },
+    }, { $set: { 'receipts.$.reversedAt': new Date(), 'receipts.$.reversedBy': actorFrom(res).id,
+      'receipts.$.reversalReason': reason } });
+    if (!saved) { res.status(409).json({ error: 'Receipt is already reversed or was imported.' }); return; }
+    await audit(res, 'REVERSE_RECEIPT', receiptNo);
+    res.json({ data: receiptNo });
   });
 
   router.post('/vouchers', async (req, res) => {

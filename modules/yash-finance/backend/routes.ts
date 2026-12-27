@@ -7,7 +7,8 @@ import { User } from '../../shivank-admin/database/models/User.js';
 import { getFinanceContractForStudent } from '../../saurabh-library/backend/src/contracts.js';
 import { Invoice, Structure, FineReview, FinanceAccess } from '../database/models.js';
 import { registerPosting } from './posting.js';
-import { line } from './ledger.js';
+import { registerBooks } from './books.js';
+import { line, paidExpression } from './ledger.js';
 
 export const financeRouter = Router();
 financeRouter.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
@@ -40,6 +41,7 @@ async function audit(res: Response, action: string, targetId: string) {
 }
 
 registerPosting(financeRouter, audit);
+registerBooks(financeRouter, audit);
 
 financeRouter.get('/workspace', async (_req, res) => {
   const actor = actorFrom(res);
@@ -92,7 +94,7 @@ financeRouter.get('/ledger', async (req, res) => {
     voidedAt: status === 'void' ? { $ne: null } : null,
     ...(status === 'scholarship' && { scholarshipPaise: { $gt: 0 } }),
   };
-  const paid = { $sum: '$receipts.amountPaise' };
+  const paid = paidExpression;
   const billed = { $subtract: ['$grossPaise', '$scholarshipPaise'] };
   const condition = {
     due: { $and: [{ $eq: [paid, 0] }, { $gt: [billed, 0] }] },
