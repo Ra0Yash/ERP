@@ -6,6 +6,8 @@ import {
 } from '../../../../shared/components/src';
 import { api, money, download, type Fine, type Ledger, type Row, type Workspace } from './api';
 import './finance.css';
+import { AccountBooks, bookTitles } from './AccountBooks';
+import { Receipts } from './Receipts';
 
 function Table({ headings, children }: { headings: string[]; children: ReactNode }) {
   return <div className="table-wrap"><table className="data-table"><thead><tr>
@@ -17,7 +19,7 @@ function Field({ label, name, type = 'text', ...props }: React.InputHTMLAttribut
   return <label className="field">{label}<input className="input" type={type} name={name} required {...props} /></label>;
 }
 
-const sections = { ledger: 'Fee ledger', structures: 'Fee structures', fines: 'Library fines', access: 'Staff access' };
+const sections = { ...bookTitles, ledger: 'Fee ledger', structures: 'Fee structures', fines: 'Library fines', access: 'Staff access' };
 const amountProps = { type: 'number', step: '0.01', min: '0.01', max: '9999999.99' };
 const paise = (v: string) => Math.round(Number(v || 0) * 100);
 
@@ -139,19 +141,26 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
 
   const nav: NavGroupSpec[] = [{ label: 'Accounts', items: [
     { id: 'ledger', label: sections.ledger, icon: 'finance' },
+    { id: 'dues', label: sections.dues, icon: 'clock' },
     { id: 'structures', label: sections.structures, icon: 'academics' },
     { id: 'fines', label: sections.fines, icon: 'report' },
   ] }];
+  nav.push({ label: 'Accounting', items: [
+    { id: 'bills', label: sections.bills, icon: 'users' },
+    { id: 'cash', label: sections.cash, icon: 'finance' },
+    { id: 'budgets', label: sections.budgets, icon: 'department' },
+    { id: 'journal', label: sections.journal, icon: 'audit' },
+  ] });
   if (workspace.admin) nav.push({ label: 'System', items: [{ id: 'access', label: sections.access, icon: 'users' }] });
   const selected = workspace.structures.find(s => s.code === fee);
   const summary = ledger?.summary;
-  const subtitle = {
+  const subtitle = { ...bookTitles,
     ledger: 'Review invoices, awards and recorded collections. Search by exact student, invoice or receipt ID.',
     structures: 'Create one code per fee and term. Issued invoices retain their original amounts.',
     fines: 'Enter a student ID to compare pending fines with library records. Reviews do not settle fines.',
     access: 'Grant college-wide Finance access to individual staff accounts.',
   };
-  const create = section === 'ledger' ? 'invoices' : section === 'fines' ? undefined : section;
+  const create = section === 'ledger' ? 'invoices' : section === 'access' || section === 'structures' ? section : undefined;
   const structures = workspace.structures.filter(s => (s.code + ' ' + s.title).toLowerCase().includes(q.toLowerCase()));
   const accounts = staff.filter(s => s.loginId.includes(q.toUpperCase()));
   return <PortalShell portalLabel="Finance" breadcrumbRoot="Finance" breadcrumbCurrent={sections[section]}
@@ -160,11 +169,13 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
     portalSwitcher={portalSwitcher} searchQuery={search} onSearchChange={setSearch} onSignOut={logout}
     searchPlaceholder={section === 'ledger' ? 'Student, invoice or receipt ID' : section === 'fines' ? 'Student ID' : 'Search this page'}>
     <div className="finance-desk">
+      {section in bookTitles ? <AccountBooks key={section} view={section as keyof typeof bookTitles} admin={workspace.admin}
+        search={search} open={ref => { navigate('ledger'); setSearch(ref); setQ(ref); }} /> :
       <PageHeader eyebrow="ACCOUNTS OFFICE" title={sections[section]} subtitle={subtitle[section]} actions={create &&
         <button className="btn btn-primary" onClick={() => {
           setError(''); setAward(''); setFee(code || workspace.structures[0]?.code || '');
           setModal(create === 'invoices' && !workspace.structures.length ? 'structures' : create);
-        }}>{create === 'access' ? 'Grant access' : create === 'structures' || !workspace.structures.length ? 'New structure' : 'Issue invoice'}</button>} />
+        }}>{create === 'access' ? 'Grant access' : create === 'structures' || !workspace.structures.length ? 'New structure' : 'Issue invoice'}</button>} />}
       {!modal && warning}
       {notice && <InlineNotice>{notice}</InlineNotice>}
       {section === 'ledger' && <>
@@ -220,8 +231,7 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
           <p>{modal.studentId} · {modal.invoiceNo}</p><h3>{modal.title}</h3>
           <p>Due {modal.dueDate} {modal.scholarship && ' · ' + modal.scholarship}</p>
           <div className="finance-total"><span>Net {money(modal.amount)}</span><strong>{modal.voidReason ? 'VOID' : 'Balance ' + money(modal.balanceAmount)}</strong></div>
-          {modal.receipts.map(r => <div className="receipt" key={r.receiptNo}><strong>{r.receiptNo} · {money(r.amountPaise / 100)}</strong>
-            <p>{new Date(r.issuedAt).toLocaleString('en-IN')} · {r.mode}</p>{r.remarks}</div>)}
+          <Receipts row={modal} busy={busy} admin={workspace.admin} save={save} />
           {modal.voidReason ? <p>Voided · {modal.voidReason}</p> : <p><button className="btn" onClick={() => window.print()}>Print statement</button></p>}
           {!modal.voidReason && !modal.receipts.length && <details><summary>Void invoice</summary><form className="finance-form" onSubmit={submit}>
             <Field label="Reason for voiding" name="reason" minLength={2} maxLength={100} /><button disabled={busy} className="btn">Confirm void</button>

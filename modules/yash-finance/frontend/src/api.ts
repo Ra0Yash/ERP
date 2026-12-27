@@ -5,7 +5,7 @@ export type Row = {
   invoiceNo: string; code: string; studentId: string; title: string; dueDate: string;
   amount: number; paidAmount: number; balanceAmount: number; status: string;
   scholarship?: string; scholarshipPaise: number; voidReason?: string;
-  receipts: { receiptNo: string; amountPaise: number; issuedAt: string; mode: string; remarks?: string }[];
+  receipts: { receiptNo: string; amountPaise: number; issuedAt: string; mode: string; remarks?: string; recordedBy?: string; reversedAt?: string; reversalReason?: string }[];
 };
 export type Ledger = { rows: Row[]; summary: { billed: number; paid: number; count: number; awards: number } };
 
@@ -29,13 +29,16 @@ export function download(rows: Row[]) {
   const cells = [['Student', 'Invoice', 'Code', 'Due date', 'Award INR', 'Net INR', 'Collected INR', 'Balance INR', 'Status'],
     ...rows.map(r => [r.studentId, r.invoiceNo, r.code, r.dueDate, r.scholarshipPaise / 100, r.amount,
       r.paidAmount, r.balanceAmount, r.voidReason ? 'VOID' : r.status])];
+  exportCsv('finance-ledger', cells);
+}
+export function exportCsv(name: string, cells: (string | number)[][]) {
   const csv = cells.map(row => row.map(v => {
     const text = String(v).replaceAll('"', '""');
     return '"' + (/^\s*[=+@-]/.test(text) ? "'" : '') + text + '"';
   }).join(',')).join('\r\n');
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  link.download = 'finance-ledger.csv';
+  link.download = name + '.csv';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
