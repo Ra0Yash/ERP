@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { EmptyState, FilterToolbar, InlineNotice, PageHeader, PaginationBar, SectionBlock, StatStrip, StatusBadge } from '../../../../shared/components/src';
-import { fiscalStart, today, trial, type Books, type Entry } from '../../accounts';
+import { costs, income, fiscalStart, today, trial, type Books, type Entry } from '../../accounts';
 import { api, exportCsv, money } from './api';
 import { BookForm, type Action } from './BookForms';
 
@@ -49,7 +49,7 @@ export function AccountBooks({ view, admin, search, open }: { view: View; admin:
   const [to, setTo] = useState(today());
   const [year, setYear] = useState(fiscalStart(today()));
   const [filter, setFilter] = useState('All');
-  const [book, setBook] = useState<'Cash' | 'Bank' | 'Journal' | 'Trial balance'>(view === 'cash' ? 'Cash' : 'Journal');
+  const [book, setBook] = useState<'Cash' | 'Bank' | 'Journal' | 'Trial balance' | 'Income & expense'>(view === 'cash' ? 'Cash' : 'Journal');
   const [data, setData] = useState<Books>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -118,6 +118,22 @@ export function AccountBooks({ view, admin, search, open }: { view: View; admin:
             !b.limit ? 'No budget' : b.spent > b.limit ? 'Over limit' : b.spent + b.pending > b.limit ? 'At risk' : 'Within limit'] })))}
       </>;
     }
+    if (book === 'Income & expense') {
+      const totals = trial(entries);
+      const revenue = totals.filter(t => ['Fee income', ...income].includes(t.account));
+      const expenses = totals.filter(t => costs.some(c => c === t.account && c !== 'Equipment'));
+      const earned = sum(revenue.map(t => t.credit - t.debit));
+      const spent = sum(expenses.map(t => t.debit - t.credit));
+      return <>
+        {stats([['Income',earned,'Including net fees'],['Expenses',spent,'Recognized bills'],
+          ['Operating result',earned-spent,'Income less expenses']])}
+        <InlineNotice>Based on invoice and approved bill dates. Equipment purchases are tracked separately. This report excludes depreciation and tax adjustments.</InlineNotice>
+        {report('Income and expense',['Type','Account','Amount INR'],[
+          ...revenue.map(t => ({ cells: ['Income',t.account,t.credit-t.debit] })),
+          ...expenses.map(t => ({ cells: ['Expense',t.account,t.debit-t.credit] })),
+        ])}
+      </>;
+    }
     if (book === 'Trial balance') {
       const totals = trial(entries);
       const debit = sum(totals.map(t => t.debit)), credit = sum(totals.map(t => t.credit));
@@ -151,7 +167,7 @@ export function AccountBooks({ view, admin, search, open }: { view: View; admin:
         {create === 'vouchers' ? 'New bill' : create === 'movements' ? 'Record entry' : 'Set budget'}</button>}
     </>} />
     {(view === 'cash' || view === 'journal') && <div className="finance-range">
-      <div>{(view === 'cash' ? ['Cash','Bank'] as const : ['Journal','Trial balance'] as const).map(name =>
+      <div>{(view === 'cash' ? ['Cash','Bank'] as const : ['Journal','Trial balance','Income & expense'] as const).map(name =>
         <button key={name} aria-pressed={book === name} className={'btn ' + (book === name ? 'btn-primary' : '')} onClick={() => { setBook(name); setFilter('All'); }}>{name}</button>)}</div>
       <label>From <input type="date" className="input" value={from} max={today()} onChange={e => setFrom(e.target.value)} /></label>
       <label>To <input type="date" className="input" value={to} max={today()} onChange={e => setTo(e.target.value)} /></label>

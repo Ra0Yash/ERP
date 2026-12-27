@@ -186,6 +186,16 @@ test('Finance HTTP, persistence and cross-module contracts', { skip: !port }, as
     assert.equal(totals.reduce((sum, row) => sum + row.debit - row.credit, 0), 0);
     assert.equal(totals.find(row => row.account === 'Cash').credit, 5500);
   });
+  await t.test('preview without issuing, skip invalid IDs and prevent batch duplicates', async () => {
+    await admin('finance/structures', { code: 'GROUP', title: 'Workshop', grossPaise: 1000, semester: 1, dueDate: date }, 201);
+    const data = { code: 'GROUP', students: [studentId, studentId, 'NO-ACCOUNT'], issue: false };
+    assert.deepEqual((await staff('finance/batch', data)).map(r => r.status), ['Ready','Unknown or inactive']);
+    assert.equal(await Invoice.countDocuments({ code: 'GROUP' }), 0);
+    data.issue = true;
+    assert.equal((await staff('finance/batch', data))[0].status, 'Issued');
+    assert.equal((await staff('finance/batch', data))[0].status, 'Already billed');
+    assert.equal(await Invoice.countDocuments({ code: 'GROUP' }), 1);
+  });
   await t.test('revoke in the current session and preserve the audit trail', async () => {
     await admin('finance/access', { ...grant, enabled: false });
     await staff('finance/ledger', undefined, 403);

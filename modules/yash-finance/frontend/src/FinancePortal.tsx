@@ -7,6 +7,7 @@ import {
 import { api, money, download, type Fine, type Ledger, type Row, type Workspace } from './api';
 import './finance.css';
 import { AccountBooks, bookTitles } from './AccountBooks';
+import { Batch } from './Batch';
 import { Receipts } from './Receipts';
 
 function Table({ headings, children }: { headings: string[]; children: ReactNode }) {
@@ -36,6 +37,7 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
   const [code, setCode] = useState('');
   const [page, setPage] = useState(1);
   const [version, setVersion] = useState(0);
+  const [batch, setBatch] = useState(false);
   const [modal, setModal] = useState<'structures' | 'invoices' | 'access' | Row>();
   const [fee, setFee] = useState('');
   const [award, setAward] = useState('');
@@ -171,11 +173,17 @@ export default function FinancePortal({ portalSwitcher }: { portalSwitcher?: Por
     <div className="finance-desk">
       {section in bookTitles ? <AccountBooks key={section} view={section as keyof typeof bookTitles} admin={workspace.admin}
         search={search} open={ref => { navigate('ledger'); setSearch(ref); setQ(ref); }} /> :
-      <PageHeader eyebrow="ACCOUNTS OFFICE" title={sections[section]} subtitle={subtitle[section]} actions={create &&
+      <PageHeader eyebrow="ACCOUNTS OFFICE" title={sections[section]} subtitle={subtitle[section]} actions={<>
+        {section === 'ledger' && workspace.structures.length > 0 && <button className="btn" onClick={() => setBatch(true)}>Group billing</button>}
+        {create &&
         <button className="btn btn-primary" onClick={() => {
           setError(''); setAward(''); setFee(code || workspace.structures[0]?.code || '');
           setModal(create === 'invoices' && !workspace.structures.length ? 'structures' : create);
-        }}>{create === 'access' ? 'Grant access' : create === 'structures' || !workspace.structures.length ? 'New structure' : 'Issue invoice'}</button>} />}
+        }}>{create === 'access' ? 'Grant access' : create === 'structures' || !workspace.structures.length ? 'New structure' : 'Issue invoice'}</button>}</>} />}
+      {batch && <Batch fees={workspace.structures} close={changed => {
+        setBatch(false);
+        if (changed) { navigate('ledger'); setVersion(v => v + 1); }
+      }} />}
       {!modal && warning}
       {notice && <InlineNotice>{notice}</InlineNotice>}
       {section === 'ledger' && <>

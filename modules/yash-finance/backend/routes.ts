@@ -73,6 +73,35 @@ financeRouter.post('/invoices', async (req, res) => {
   res.status(201).json({ data: line(row) });
 });
 
+financeRouter.post('/batch', async (req, res) => {
+  const input = z.object({ code, students: z.array(studentId).min(1).max(100), issue: z.boolean() }).strict().parse(req.body);
+  const ids = [...new Set(input.students)];
+  const fee = await Structure.findOne({ code: input.code });
+  if (!fee) { res.status(404).json({ error: 'Unknown fee structure.' }); return; }
+  const students = await User.find({ ...studentFilter, studentId: { $in: ids } }).select('studentId displayName').lean();
+  const names = new Map(students.map(u => [u.studentId, u.displayName]));
+  const billed = new Set(await Invoice.distinct('studentId', { studentId: { $in: ids }, code: fee.code, voidedAt: null }));
+  const rows = ids.map(id => ({ id, name: names.get(id) ?? '',
+    status: !names.has(id) ? 'Unknown or inactive' : billed.has(id) ? 'Already billed' : 'Ready' }));
+  await audit(res, input.issue ? 'ISSUE_BATCH' : 'PREVIEW_BATCH', fee.code);
+  if (input.issue) for (const row of rows) {
+    if (row.status !== 'Ready') continue;
+    const invoiceNo = 'FIN-' + randomUUID().toUpperCase();
+    try {
+      await Invoice.create({ invoiceNo, studentId: row.id, code: fee.code, title: fee.title,
+        grossPaise: fee.grossPaise, semester: fee.semester, dueDate: fee.dueDate, scholarshipPaise: 0,
+        createdBy: actorFrom(res).id });
+    } catch (e) {
+      if ((e as { code?: number }).code !== 11000) throw e;
+      row.status = 'Already billed';
+      continue;
+    }
+    await audit(res, 'ISSUE_INVOICE', invoiceNo);
+    row.status = 'Issued';
+  }
+  res.json({ data: rows });
+});
+
 financeRouter.post('/void', async (req, res) => {
   const { invoiceNo, reason } = z.object({ invoiceNo: label, reason: label }).strict().parse(req.body);
   const row = await Invoice.findOneAndUpdate({ invoiceNo, voidedAt: null, receipts: { $size: 0 } },
