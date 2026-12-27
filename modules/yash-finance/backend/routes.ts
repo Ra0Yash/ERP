@@ -6,6 +6,7 @@ import { AuditLog } from '../../shivank-admin/database/models/AuditLog.js';
 import { User } from '../../shivank-admin/database/models/User.js';
 import { getFinanceContractForStudent } from '../../saurabh-library/backend/src/contracts.js';
 import { Invoice, Structure, FineReview, FinanceAccess } from '../database/models.js';
+import { registerPosting } from './posting.js';
 import { line } from './ledger.js';
 
 export const financeRouter = Router();
@@ -37,6 +38,8 @@ async function audit(res: Response, action: string, targetId: string) {
   await AuditLog.create({ actorId: actor.id, actorLabel: actor.loginId,
     action: 'FINANCE_' + action, targetId, summary: 'Finance • ' + action.replaceAll('_', ' ') });
 }
+
+registerPosting(financeRouter, audit);
 
 financeRouter.get('/workspace', async (_req, res) => {
   const actor = actorFrom(res);
