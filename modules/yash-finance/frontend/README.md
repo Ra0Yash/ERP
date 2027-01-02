@@ -1,6 +1,6 @@
 # Finance portal
 
-Open /finance through the common ERP login. IT Cell admins can open Staff access to grant or revoke Finance for existing staff login IDs. Authorized staff can sign in directly at /finance.
+Open /finance and sign in with your ERP account. An existing ERP session is reused. The general /erp page may direct staff to another portal, so bookmark /finance. IT Cell admins can open Staff access to grant or revoke Finance for existing staff login IDs. Authorized staff can sign in directly at /finance.
 
 1. Add a fee structure with a unique term-specific code, amount and due date.
 2. Issue an invoice to an active student ID. Provide a scholarship name when deducting an award.

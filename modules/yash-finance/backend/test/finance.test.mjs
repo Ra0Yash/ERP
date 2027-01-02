@@ -7,6 +7,11 @@ import express from 'express';
 import session from 'express-session';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
+import { studentRouter } from '../../../dev-student/backend/src/routes.ts';
+import { StudentProfile } from '../../../dev-student/database/models/StudentProfile.ts';
+import { parentRouter } from '../../../shivank-parent/backend/src/routes.ts';
+import { ParentProfile } from '../../../shivank-parent/database/models/ParentProfile.ts';
+import { GuardianStudentLink } from '../../../shivank-parent/database/models/GuardianStudentLink.ts';
 import { authRouter } from '../../../../apps/api/src/routes/auth.ts';
 import { User } from '../../../shivank-admin/database/models/User.ts';
 import { AuditLog } from '../../../shivank-admin/database/models/AuditLog.ts';
@@ -50,6 +55,8 @@ test('Finance HTTP, persistence and cross-module contracts', { skip: !port }, as
   app.use(express.json(), session({ secret: randomUUID(), resave: false, saveUninitialized: false }));
   app.use('/auth', authRouter);
   app.use('/finance', financeRouter);
+  app.use('/student', studentRouter);
+  app.use('/parent', parentRouter);
   app.use((err, _req, res, _next) => res.status(err.code === 11000 ? 409 : err.name === 'ZodError' ? 400 : 500).json({ error: err.message }));
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -60,6 +67,14 @@ test('Finance HTTP, persistence and cross-module contracts', { skip: !port }, as
   const users = await Promise.all(['IT_CELL_ADMIN', 'STAFF', 'STUDENT', 'PARENT'].map(role =>
     User.create({ loginId: role, displayName: 'Synthetic', passwordHash, mustChangePassword: false,
       assignments: [{ role }], ...(role === 'STUDENT' && { studentId }) })));
+
+  await StudentProfile.create({ studentId, userId: users[2]._id, rollNumber: 'TEST-1', fullName: 'Test student',
+    departmentId: new mongoose.Types.ObjectId(), departmentCode: 'TEST', departmentName: 'Test department',
+    classId: 'TEST-A', semester: 1, academicYear: '2026-27', admissionBatch: '2026' });
+  const parentProfileId = 'PARENT-TEST';
+  await ParentProfile.create({ parentProfileId, userId: users[3]._id, fullName: 'Test guardian', phone: '0000000000' });
+  const link = await GuardianStudentLink.create({ parentProfileId, parentUserId: users[3]._id, studentId,
+    relationship: 'other', verificationStatus: 'verified' });
 
   async function client(loginId) {
     let cookie = '', token = '';
@@ -147,6 +162,16 @@ test('Finance HTTP, persistence and cross-module contracts', { skip: !port }, as
     await admin('finance/reversals', reversal, 409);
     assert.equal((await fetchStudentFeeContract(studentId)).totalDue, 99);
     assert.equal((await staff('finance/ledger?status=partial')).summary.paid, 101);
+    const student = await client('STUDENT'), parent = await client('PARENT');
+    const fees = await student('student/fees');
+    assert.equal(fees.totalPaid, 1.01);
+    assert.equal(fees.receipts.length, 1);
+    assert.equal(fees.receipts[0].receiptNo, 'DEMO-1');
+    await student('student/fees?studentId=OTHER', undefined, 403);
+    const childPath = 'parent/children/' + studentId + '/fees';
+    assert.equal((await parent(childPath)).totalDue, fees.totalDue);
+    await GuardianStudentLink.updateOne({ _id: link._id }, { $set: { 'scopes.fees': false } });
+    await parent(childPath, undefined, 403);
     await staff('finance/receipts', { ...payload, amount: 9900, ref: 'CASH-1', mode: 'Cash' }, 201);
     assert.equal((await staff('finance/ledger?status=paid')).summary.count, 1);
     assert.equal((await staff(report)).arrears.length, 0);
@@ -205,7 +230,10 @@ test('Finance HTTP, persistence and cross-module contracts', { skip: !port }, as
     assert.equal(await Invoice.countDocuments({ code: 'GROUP' }), 1);
   });
   await t.test('revoke in the current session and preserve the audit trail', async () => {
-    await admin('finance/access', { ...grant, enabled: false });
+    await User.updateOne({ _id: users[1]._id }, { loginId: 'STAFF-RENAMED' });
+    const [current] = await admin('finance/access');
+    assert.equal(current.loginId, 'STAFF-RENAMED');
+    await admin('finance/access', { ...current, enabled: false });
     await staff('finance/ledger', undefined, 403);
     assert.ok(await AuditLog.exists({ action: 'FINANCE_REVOKE_ACCESS' }));
   });
